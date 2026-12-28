@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Folder,
+  HeartHandshake,
+  Search,
   ImagePlus,
   Plus,
   RotateCcw,
@@ -16,14 +18,18 @@ import {
   X,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aacUserApi } from '../../api/aacUsers'
 import { apiConfig } from '../../api/client'
-import { guardianLiveApi, type LiveId } from '../../api/guardianLive'
+import { guardianLiveApi, type LiveId, type LiveRoutine } from '../../api/guardianLive'
 import { recommendationsApi } from '../../api/recommendations'
+import { routinePlannerApi, routinePlannerAvailable, type RoutineDayData } from '../../api/routinePlanner'
+import { MAX_ROUTINE_CARDS, koreaDate } from '../../lib/routinePlanner'
 import { ErrorState, PageLoader } from '../../components/ui/AsyncState'
 import { NotificationBell } from '../../components/notifications/NotificationBell'
 import { useToast } from '../../components/ui/ToastProvider'
+import { subscribeGuardianEvents } from '../../lib/guardianEventStream'
 import { speakKorean } from '../../lib/koreanSpeech'
 import type { Sentence } from '../../types/models'
 
@@ -35,6 +41,7 @@ const CARD_EMOJI = ['💬', '👤', '🍚', '🏠', '🙌', '😊', '🔗']
 const DEFAULT_CATEGORY_ICONS: Record<string, string> = { 긴급어: '🆘', 사람: '👩', '음식·장소·신체': '🍱', 행동: '🙌', '감정·설명': '😊', 대화: '💬', 문법: '🔗' }
 
 export default function DashboardPage() {
+  const router = useRouter()
   const queryClient = useQueryClient()
   const { showToast } = useToast()
   const aacUsers = useQuery({ queryKey: ['aac-users'], queryFn: aacUserApi.list })
@@ -57,8 +64,22 @@ export default function DashboardPage() {
     enabled: !apiConfig.useMockApi,
     staleTime: 5 * 60 * 1000,
   })
+  const todayKst = koreaDate()
+  const routinesQuery = useQuery({
+    queryKey: ['guardian-routines', activeUser?.id],
+    queryFn: () => guardianLiveApi.routines(activeUser!.id),
+    enabled: Boolean(activeUser) && routinePlannerAvailable,
+    staleTime: 30_000,
+  })
+  const routineDayQuery = useQuery({
+    queryKey: ['routine-planner', activeUser?.id, todayKst],
+    queryFn: () => routinePlannerApi.day(activeUser!.id, todayKst),
+    enabled: Boolean(activeUser) && routinePlannerAvailable,
+    staleTime: 30_000,
+  })
   const [categoryId, setCategoryId] = useState<string>('all')
   const [editMode, setEditMode] = useState(false)
+  const [cardSearch, setCardSearch] = useState('')
   const [editing, setEditing] = useState<Sentence | null>(null)
   const [newCardOpen, setNewCardOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -105,6 +126,7 @@ export default function DashboardPage() {
       setCategoryIcons({})
     }
     setCategoryId('all')
+    setCardSearch('')
     setSelectedId(null)
     setPhraseIds([])
     const recentKey = `malmoa-recent-cards-${activeUser.id}`
@@ -153,15 +175,15 @@ export default function DashboardPage() {
   useEffect(() => {
     if (apiConfig.useMockApi || !activeUser) return
     const userId = activeUser.id
-    const source = new EventSource(`${apiConfig.baseUrl}/api/v1/me/aac-users/${userId}/events`, { withCredentials: true })
     const refresh = () => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', userId] })
-      queryClient.invalidateQueries({ queryKey: ['aac-ai-context', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['aac-ai-context', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', userId] })
     }
-    const cardUsed = (event: Event) => {
+    const cardUsed = (event: MessageEvent<string>) => {
       refresh()
       try {
-        const payload = JSON.parse((event as MessageEvent<string>).data) as { cardId?: number | string }
+        const payload = JSON.parse(event.data) as { cardId?: number | string }
         if (payload.cardId === undefined || payload.cardId === null) return
         const id = String(payload.cardId)
         setRecentIds((current) => [id, ...current.filter((item) => item !== id)].slice(0, 12))
@@ -169,12 +191,12 @@ export default function DashboardPage() {
         // Invalid SSE payload must not interrupt the live board subscription.
       }
     }
-    ;['BOARD_UPDATED', 'SETTINGS_UPDATED', 'STATUS_UPDATED'].forEach((eventName) => source.addEventListener(eventName, refresh))
-    source.addEventListener('CARD_USED', cardUsed)
-    source.onerror = () => {
-      // EventSource automatically reconnects; polling also refreshes the board.
-    }
-    return () => source.close()
+    return subscribeGuardianEvents(userId, {
+      BOARD_UPDATED: refresh,
+      SETTINGS_UPDATED: refresh,
+      STATUS_UPDATED: refresh,
+      CARD_USED: cardUsed,
+    })
   }, [activeUser?.id, queryClient])
 
   const completeTutorialMutation = useMutation({
@@ -189,7 +211,8 @@ export default function DashboardPage() {
   const favoriteMutation = useMutation({
     mutationFn: async ({ id, favorite }: { id: LiveId; favorite: boolean }) => { await guardianLiveApi.setFavorite(activeUser!.id, id, favorite) },
     onSuccess: (_result, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
       if (apiConfig.useMockApi && activeUser) {
         const next = { ...favoriteOverrides, [String(variables.id)]: variables.favorite }
         setFavoriteOverrides(next)
@@ -208,10 +231,12 @@ export default function DashboardPage() {
   const removeMutation = useMutation({
     mutationFn: (id: LiveId) => guardianLiveApi.deleteCard(activeUser!.id, id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['routine-planner', activeUser?.id] })
       setEditing(null)
       setSelectedId(null)
-      showToast('상징 카드가 삭제되었습니다.')
+      showToast('상징 카드가 삭제되었어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -219,9 +244,10 @@ export default function DashboardPage() {
     mutationFn: ({ id, input }: { id: LiveId; input: { content?: string; imageUrl?: string | null } }) =>
       guardianLiveApi.updateCard(activeUser!.id, id, { text: input.content, ttsText: input.content, imageUrl: input.imageUrl }),
     onSuccess: (_result, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
       setEditing(null)
-      showToast('상징 카드가 저장되었습니다.')
+      showToast('상징 카드가 저장되었어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -230,11 +256,12 @@ export default function DashboardPage() {
     mutationFn: ({ id, text }: { id: LiveId; text: string }) =>
       guardianLiveApi.updateCard(activeUser!.id, id, { text, ttsText: text }),
     onSuccess: (_result, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
       setEditing((current) => current && String(current.id) === String(variables.id)
         ? { ...current, content: variables.text }
         : current)
-      showToast('카드 텍스트가 저장되었습니다.')
+      showToast('카드 텍스트가 저장되었어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -258,28 +285,31 @@ export default function DashboardPage() {
     },
     onSuccess: () => showToast(apiConfig.useMockApi ? '시연용 카드 순서가 이 브라우저에 저장되었습니다.' : '카드 순서가 사용자 판에 저장되었습니다.'),
     onError: (error) => showToast(error.message, 'error'),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
+    },
   })
 
   const isLoading = aacUsers.isLoading || (Boolean(activeUser) && board.isLoading)
   const error = aacUsers.error ?? board.error
+  // On a fresh D1 account there is no AAC user yet. Enter the original
+  // onboarding flow instead of rendering the legacy placeholder dashboard.
+  // Wait for a fresh list so a cached empty result cannot redirect a user
+  // who has just completed onboarding.
+  useEffect(() => {
+    if (!isLoading && !aacUsers.isFetching && !error && !activeUser) {
+      router.replace('/onboarding/profile')
+    }
+  }, [activeUser, aacUsers.isFetching, error, isLoading, router])
   if (isLoading) return <PageLoader label="AAC 판을 불러오는 중입니다." />
   if (error) return <ErrorState message={error.message} onRetry={() => { aacUsers.refetch(); board.refetch() }} />
-  if (!activeUser) return (
-    <main className="gp-home">
-      <header className="gp-home__header"><Link href="/" className="gp-wordmark">Mal<span>Moa</span></Link></header>
-      <section className="gp-card" style={{ margin: '48px auto', maxWidth: 560, padding: 32 }}>
-        <h1>등록된 AAC 사용자가 없어요</h1>
-        <p>사용자 프로필을 등록한 뒤 보호자용 라이브 AAC 판을 확인할 수 있어요.</p>
-        <Link className="gp-head-btn" href="/onboarding/profile">사용자 등록 시작</Link>
-      </section>
-    </main>
-  )
+  if (!activeUser) return <PageLoader label="사용자 등록 화면으로 이동하는 중입니다." />
   if (!board.data) return <ErrorState message="사용자 AAC 판을 불러오지 못했습니다." onRetry={() => board.refetch()} />
 
   const categoryItems = [...board.data.categories]
     .sort((a, b) => a.displayOrder - b.displayOrder)
-    .map((item) => ({ id: String(item.id), name: item.name, color: item.color, order: item.displayOrder, sentenceCount: 0 }))
+    .map((item) => ({ id: String(item.id), name: item.name, color: item.color, icon: item.icon, order: item.displayOrder, sentenceCount: 0 }))
   const sentenceItems: Sentence[] = [...board.data.cards]
     .sort((a, b) => a.displayOrder - b.displayOrder)
     .map((item) => ({
@@ -296,7 +326,9 @@ export default function DashboardPage() {
     }))
   const columns = board.data.gridSize === 'GRID_2X2' ? 2 : board.data.gridSize === 'GRID_3X3' ? 3 : 4
   const recommendedIds = [...new Set([...recentIds, ...sentenceItems.filter((item) => item.favorite).map((item) => item.id)])]
-  const visible = categoryId === 'all'
+  const searchTerm = cardSearch.trim().normalize('NFC').toLocaleLowerCase('ko-KR')
+  const matchesSearch = (item: Sentence) => `${item.content} ${item.categoryName ?? ''}`.normalize('NFC').toLocaleLowerCase('ko-KR').includes(searchTerm)
+  const visible = searchTerm ? sentenceItems.filter(matchesSearch) : categoryId === 'all'
     ? sentenceItems
     : categoryId === 'recommend'
       ? recommendedIds.map((id) => sentenceItems.find((item) => item.id === id)).filter((item): item is Sentence => Boolean(item))
@@ -365,11 +397,12 @@ export default function DashboardPage() {
   }
 
   return (
-    <main className="gp-home">
+    <div className="gp-home">
       <header className="gp-home__header">
         <Link href="/" className="gp-wordmark">Mal<span>Moa</span></Link>
         <div className="gp-home__actions">
           <NotificationBell />
+          <Link href="/settings/care" className="gp-head-btn" title="보호자 소통 센터"><HeartHandshake size={18} /> 소통 센터</Link>
           <Link href="/settings" className="gp-head-btn"><Settings size={18} /> 설정</Link>
           <button type="button" className={editMode ? 'gp-edit-toggle is-on' : 'gp-edit-toggle'} onClick={() => setEditMode((value) => !value)}><SlidersHorizontal size={18} /> 보호자 편집 모드 <b>{editMode ? 'ON' : 'OFF'}</b></button>
           <Link href="/connect" className={!apiConfig.useMockApi && hasEmergency ? 'gp-status is-alert' : 'gp-status'} aria-label={apiConfig.useMockApi ? '시연 모드 · 실제 사용자 상태가 아닙니다' : '사용자 연결 관리'}><i />{apiConfig.useMockApi ? '시연 모드' : hasEmergency ? '긴급' : '안정'}</Link>
@@ -387,21 +420,24 @@ export default function DashboardPage() {
 
       <div className="gp-live">
         <aside className="gp-categories" aria-label="AAC 카테고리">
-          <button type="button" title="즐겨찾기와 이 화면에서 선택했거나 사용자 기기에서 사용한 상징을 보여줍니다" className={categoryId === 'recommend' || categoryId === 'all' ? 'is-active is-recommend' : 'is-recommend'} onClick={() => setCategoryId('recommend')}><span>✦</span><b>추천</b></button>
-          <button type="button" title="이 화면에서 선택했거나 사용자 기기에서 사용한 상징(접속 중 수신 기록)" className={categoryId === 'recent' ? 'is-active' : ''} onClick={() => setCategoryId('recent')}><span>↺</span><b>최근</b></button>
-          <button type="button" className={categoryId === 'favorite' ? 'is-active' : ''} onClick={() => setCategoryId('favorite')}><span>★</span><b>즐겨찾기</b></button>
-          {categoryItems.map((category, index) => <button type="button" key={category.id} className={categoryId === category.id ? 'is-active' : ''} onClick={() => setCategoryId(category.id)}><span>{categoryIcons[category.id] || DEFAULT_CATEGORY_ICONS[category.name] || CARD_EMOJI[index % CARD_EMOJI.length]}</span><b>{category.name}</b></button>)}
+          <button type="button" className={!searchTerm && categoryId === 'all' ? 'is-active' : ''} onClick={() => { setCardSearch(''); setCategoryId('all') }}><span>▦</span><b>전체</b></button>
+          <button type="button" title="즐겨찾기와 이 화면에서 선택했거나 사용자 기기에서 사용한 상징을 보여줍니다" className={!searchTerm && categoryId === 'recommend' ? 'is-active is-recommend' : 'is-recommend'} onClick={() => { setCardSearch(''); setCategoryId('recommend') }}><span>✦</span><b>추천</b></button>
+          <button type="button" title="이 화면에서 선택했거나 사용자 기기에서 사용한 상징(접속 중 수신 기록)" className={!searchTerm && categoryId === 'recent' ? 'is-active' : ''} onClick={() => { setCardSearch(''); setCategoryId('recent') }}><span>↺</span><b>최근</b></button>
+          <button type="button" className={!searchTerm && categoryId === 'favorite' ? 'is-active' : ''} onClick={() => { setCardSearch(''); setCategoryId('favorite') }}><span>★</span><b>즐겨찾기</b></button>
+          {categoryItems.map((category, index) => <button type="button" key={category.id} className={!searchTerm && categoryId === category.id ? 'is-active' : ''} onClick={() => { setCardSearch(''); setCategoryId(category.id) }}><span>{category.icon || categoryIcons[category.id] || DEFAULT_CATEGORY_ICONS[category.name] || CARD_EMOJI[index % CARD_EMOJI.length]}</span><b>{category.name}</b></button>)}
         </aside>
 
         <section className="gp-board" aria-label="사용자 AAC 라이브 판">
+          <div className="gp-card-search"><Search size={18} aria-hidden="true" /><input type="search" aria-label="전체 AAC 카드 검색" placeholder="카드 문장 또는 카테고리 검색" maxLength={80} value={cardSearch} onChange={event => { setCardSearch(event.target.value); setSelectedId(null) }} />{cardSearch ? <button type="button" aria-label="검색어 지우기" onClick={() => setCardSearch('')}><X size={18} /></button> : null}</div>
+          {searchTerm ? <p className="gp-card-search-count" role="status">전체 카드에서 {visible.length}개 검색됨</p> : null}
           <div className={`gp-board-grid gp-board-grid--${columns}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-            {visible.length === 0 ? <div className="gp-empty">{categoryId === 'recommend' ? '즐겨찾기를 등록하거나 상징을 선택하면 이곳에 표시돼요.' : '이 카테고리에 표시할 카드가 아직 없어요.'}</div> : visible.map((sentence, index) => {
+            {visible.length === 0 ? <div className="gp-empty">{searchTerm ? '검색 결과가 없어요. 다른 단어나 카테고리를 검색해 보세요.' : categoryId === 'recommend' ? '즐겨찾기를 등록하거나 상징을 선택하면 이곳에 표시돼요.' : '이 카테고리에 표시할 카드가 아직 없어요.'}</div> : visible.map((sentence, index) => {
               const selected = selectedId === sentence.id
               const displayText = sentence.content
               const displayImage = sentence.imageUrl || ''
               const categoryIndex = categoryItems.findIndex((category) => category.id === sentence.categoryId)
               const category = categoryItems[categoryIndex]
-              const symbolIcon = category ? (categoryIcons[category.id] || DEFAULT_CATEGORY_ICONS[category.name] || CARD_EMOJI[categoryIndex % CARD_EMOJI.length]) : '💬'
+              const symbolIcon = category ? (category.icon || categoryIcons[category.id] || DEFAULT_CATEGORY_ICONS[category.name] || CARD_EMOJI[categoryIndex % CARD_EMOJI.length]) : '💬'
               return (
                 <div
                   key={sentence.id}
@@ -491,7 +527,7 @@ export default function DashboardPage() {
         {['네', '아니요', '잠깐만요', '몰라요', '뭐예요'].map((text) => <button type="button" key={text} onClick={() => speakText(text)}>{text}</button>)}
       </div>
 
-      {editing ? <CardEditor sentence={editing} saving={updateMutation.isPending || inlineTextMutation.isPending} onClose={() => setEditing(null)} onUploadImage={(file) => guardianLiveApi.uploadImage(activeUser.id, file).then((result) => result.url)} onSave={(next) => {
+      {editing ? <CardEditor userId={activeUser.id} sentence={editing} routines={routinePlannerAvailable ? routinesQuery.data ?? [] : []} routineDay={routineDayQuery.data} saving={updateMutation.isPending || inlineTextMutation.isPending} onClose={() => setEditing(null)} onUploadImage={(file) => guardianLiveApi.uploadImage(activeUser.id, file).then((result) => result.url)} onSave={(next) => {
         updateMutation.mutate({
           id: editing.id,
           input: {
@@ -501,17 +537,46 @@ export default function DashboardPage() {
           },
         })
       }} onCommitText={(text) => inlineTextMutation.mutate({ id: editing.id, text })} onFavorite={() => favoriteMutation.mutate({ id: editing.id, favorite: !editing.favorite })} onDelete={() => { if (window.confirm('상징 카드를 삭제하시겠습니까?')) removeMutation.mutate(editing.id) }} /> : null}
-      {newCardOpen ? <NewCardModal userId={activeUser.id} categories={categoryItems} nextOrder={Math.max(-1, ...board.data.cards.map((item) => item.displayOrder)) + 1} onClose={() => setNewCardOpen(false)} /> : null}
+      {newCardOpen ? <NewCardModal userId={activeUser.id} categories={categoryItems} routines={routinePlannerAvailable ? routinesQuery.data ?? [] : []} routineDay={routineDayQuery.data} nextOrder={Math.max(-1, ...board.data.cards.map((item) => item.displayOrder)) + 1} onClose={() => setNewCardOpen(false)} /> : null}
       {onboardingStep ? <Onboarding step={onboardingStep} onNext={() => onboardingStep === 1 ? setOnboardingStep(2) : closeOnboarding()} onSkip={closeOnboarding} /> : null}
-    </main>
+    </div>
   )
 }
 
-function CardEditor({ sentence, saving, onClose, onUploadImage, onSave, onCommitText, onFavorite, onDelete }: { sentence: Sentence; saving: boolean; onClose: () => void; onUploadImage: (file: File) => Promise<string>; onSave: (next: CardCustomization) => void; onCommitText: (text: string) => void; onFavorite: () => void; onDelete: () => void }) {
+function CardEditor({ userId, sentence, routines, routineDay, saving, onClose, onUploadImage, onSave, onCommitText, onFavorite, onDelete }: { userId: number; sentence: Sentence; routines: LiveRoutine[]; routineDay?: RoutineDayData; saving: boolean; onClose: () => void; onUploadImage: (file: File) => Promise<string>; onSave: (next: CardCustomization) => void; onCommitText: (text: string) => void; onFavorite: () => void; onDelete: () => void }) {
+  const queryClient = useQueryClient()
   const { showToast } = useToast()
   const [text, setText] = useState(sentence.content)
   const [imageUrl, setImageUrl] = useState(sentence.imageUrl ?? '')
   const [uploading, setUploading] = useState(false)
+  const numericCardId = /^\d+$/.test(sentence.id) ? Number(sentence.id) : null
+  const activeRoutines = routines.filter((r) => r.enabled)
+  const toggleRoutineLink = useMutation({
+    mutationFn: async (routine: LiveRoutine) => {
+      if (numericCardId === null) throw new Error('카드 번호를 확인할 수 없어요.')
+      const currentLinks = (routineDay?.links ?? [])
+        .filter((l) => String(l.routineId) === String(routine.id))
+        .map((l) => l.cardId)
+      const isLinked = currentLinks.includes(numericCardId)
+      if (!isLinked && currentLinks.length >= MAX_ROUTINE_CARDS) {
+        throw new Error(`루틴에는 최대 ${MAX_ROUTINE_CARDS}개의 카드만 연결할 수 있어요.`)
+      }
+      const next = isLinked
+        ? currentLinks.filter((id) => id !== numericCardId)
+        : [...currentLinks, numericCardId]
+      await routinePlannerApi.cards(userId, Number(routine.id), next)
+      return !isLinked
+    },
+    onSuccess: async (linked) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['routine-planner', userId] }),
+        queryClient.invalidateQueries({ queryKey: ['care-device-versions', userId] }),
+        queryClient.invalidateQueries({ queryKey: ['routine-summary', userId] }),
+      ])
+      showToast(linked ? '루틴에 이 카드를 연결했어요.' : '루틴 연결을 해제했어요.')
+    },
+    onError: (err) => showToast(err.message, 'error'),
+  })
   async function loadImage(file?: File) {
     if (!file) return
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
@@ -529,8 +594,8 @@ function CardEditor({ sentence, saving, onClose, onUploadImage, onSave, onCommit
   }
   return (
     <div className="gp-edit-modal-backdrop">
-      <section className="gp-edit-modal" role="dialog" aria-modal="true">
-        <button type="button" className="gp-modal-x" onClick={onClose}><X /></button>
+      <section className="gp-edit-modal" role="dialog" aria-modal="true" aria-label="상징 카드 편집">
+        <button type="button" className="gp-modal-x" aria-label="닫기" onClick={onClose}><X /></button>
         <h2>상징 카드 편집</h2>
         <label>카드 텍스트<input maxLength={80} value={text} onChange={(event) => setText(event.target.value)} onBlur={(event) => {
           const nextText = event.currentTarget.value.trim()
@@ -543,19 +608,49 @@ function CardEditor({ sentence, saving, onClose, onUploadImage, onSave, onCommit
           {imageUrl ? <button type="button" className="gp-image-remove" onClick={() => setImageUrl('')}>이미지 제거</button> : null}
         </label>
         <button type="button" className="gp-head-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={onFavorite}><Star size={18} />{sentence.favorite ? '즐겨찾기 해제' : '즐겨찾기 등록'}</button>
+        {routinePlannerAvailable && numericCardId !== null && activeRoutines.length > 0 ? (
+          <div className="gp-routine-bridge">
+            <div className="gp-routine-bridge__head">
+              <span>연결된 루틴</span>
+              <Link href="/recommendations/routine">루틴 관리 →</Link>
+            </div>
+            <div className="gp-routine-bridge__chips">
+              {activeRoutines.map((routine) => {
+                const isLinked = (routineDay?.links ?? []).some(
+                  (l) => String(l.routineId) === String(routine.id) && l.cardId === numericCardId,
+                )
+                return (
+                  <button
+                    key={String(routine.id)}
+                    type="button"
+                    aria-pressed={isLinked}
+                    disabled={toggleRoutineLink.isPending || saving}
+                    className={`gp-routine-bridge__chip ${isLinked ? 'is-linked' : ''}`}
+                    onClick={() => toggleRoutineLink.mutate(routine)}
+                  >
+                    {routine.timeOfDay.slice(0, 5)} {routine.title}{isLinked ? ' ✓' : ''}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="gp-routine-bridge__hint">누르면 해당 루틴에 이 카드를 바로 연결하거나 해제해요.</p>
+          </div>
+        ) : null}
         <div className="gp-edit-modal__actions"><button type="button" className="danger" onClick={onDelete}><Trash2 size={17} /> 삭제</button><button type="button" className="primary" data-card-save="true" disabled={uploading || saving} onClick={() => onSave({ text: text.trim() || sentence.content, imageUrl })}>{saving ? '저장 중…' : '저장'}</button></div>
       </section>
     </div>
   )
 }
 
-function NewCardModal({ userId, categories, nextOrder, onClose }: { userId: number; categories: Array<{ id: string; name: string }>; nextOrder: number; onClose: () => void }) {
+function NewCardModal({ userId, categories, routines, routineDay, nextOrder, onClose }: { userId: number; categories: Array<{ id: string; name: string }>; routines: LiveRoutine[]; routineDay?: RoutineDayData; nextOrder: number; onClose: () => void }) {
   const queryClient = useQueryClient()
   const { showToast } = useToast()
   const [content, setContent] = useState('')
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '')
   const [imageUrl, setImageUrl] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [selectedRoutineIds, setSelectedRoutineIds] = useState<string[]>([])
+  const activeRoutines = routines.filter((r) => r.enabled)
 
   useEffect(() => {
     if (categories.length === 0) {
@@ -568,15 +663,33 @@ function NewCardModal({ userId, categories, nextOrder, onClose }: { userId: numb
   }, [categories, categoryId])
 
   const mutation = useMutation({
-    mutationFn: () => guardianLiveApi.createCard(userId, {
-      categoryId: /^\d+$/.test(categoryId) ? Number(categoryId) : categoryId,
-      text: content.trim(),
-      imageUrl: imageUrl || null,
-      displayOrder: nextOrder,
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', userId] })
-      showToast('새 카드가 추가되었습니다.')
+    mutationFn: async () => {
+      const created = await guardianLiveApi.createCard(userId, {
+        categoryId: /^\d+$/.test(categoryId) ? Number(categoryId) : categoryId,
+        text: content.trim(),
+        imageUrl: imageUrl || null,
+        displayOrder: nextOrder,
+      })
+      let linked = 0
+      if (routinePlannerAvailable && selectedRoutineIds.length > 0 && /^\d+$/.test(String(created.id))) {
+        const cardId = Number(created.id)
+        for (const rId of selectedRoutineIds) {
+          const existing = (routineDay?.links ?? [])
+            .filter((l) => String(l.routineId) === rId)
+            .map((l) => l.cardId)
+          if (existing.includes(cardId) || existing.length >= MAX_ROUTINE_CARDS) continue
+          await routinePlannerApi.cards(userId, Number(rId), [...existing, cardId])
+          linked++
+        }
+      }
+      return linked
+    },
+    onSuccess: (linked) => {
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['routine-planner', userId] })
+      void queryClient.invalidateQueries({ queryKey: ['routine-summary', userId] })
+      showToast(linked > 0 ? `새 카드를 추가하고 루틴 ${linked}개에 연결했어요.` : '새 카드가 추가되었어요.')
       onClose()
     },
     onError: (error) => showToast(error.message, 'error'),
@@ -617,6 +730,32 @@ function NewCardModal({ userId, categories, nextOrder, onClose }: { userId: numb
           <span className="gp-head-btn" style={{ justifyContent: 'center' }}><ImagePlus size={18} />{uploading ? '업로드 중…' : '이미지 선택'}<input hidden type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading || mutation.isPending} onChange={(event) => void uploadImage(event.target.files?.[0])} /></span>
           {imageUrl ? <button type="button" className="gp-image-remove" onClick={() => setImageUrl('')}>이미지 제거</button> : null}
         </label>
+        {routinePlannerAvailable && activeRoutines.length > 0 ? (
+          <div className="gp-routine-bridge">
+            <div className="gp-routine-bridge__head"><span>함께 연결할 루틴 (선택)</span></div>
+            <div className="gp-routine-bridge__chips">
+              {activeRoutines.map((routine) => {
+                const rid = String(routine.id)
+                const picked = selectedRoutineIds.includes(rid)
+                return (
+                  <button
+                    key={rid}
+                    type="button"
+                    aria-pressed={picked}
+                    className={`gp-routine-bridge__chip ${picked ? 'is-linked' : ''}`}
+                    onClick={() =>
+                      setSelectedRoutineIds((curr) =>
+                        curr.includes(rid) ? curr.filter((x) => x !== rid) : [...curr, rid],
+                      )
+                    }
+                  >
+                    {routine.timeOfDay.slice(0, 5)} {routine.title}{picked ? ' ✓' : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
         <div className="gp-edit-modal__actions">
           <button type="button" onClick={onClose}>취소</button>
           <button type="button" className="primary" disabled={!content.trim() || !categoryId || uploading || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? '추가 중…' : '추가'}</button>
@@ -629,10 +768,14 @@ function NewCardModal({ userId, categories, nextOrder, onClose }: { userId: numb
 function Onboarding({ step, onNext, onSkip }: { step: number; onNext: () => void; onSkip: () => void }) {
   return (
     <div className="gp-onboarding-backdrop">
-      <section className="gp-onboarding" role="dialog" aria-modal="true">
+      <section className="gp-onboarding" role="dialog" aria-modal="true" aria-label="말모아 시작 안내">
         <span className="gp-onboarding__step">{step} / 2</span>
-        {step === 1 ? <><Sparkles size={46} /><h2>사용자 문장 이해 수준 설정</h2><p>사용자의 언어 발달 수준에 맞춰 AI 추천 문장 길이를 맞춤 설정하세요.</p><Link href="/settings/language">언어 수준 바로 설정하기</Link></> : <><SlidersHorizontal size={46} /><h2>보호자 편집 모드</h2><p>보호자 편집 모드 버튼을 켜거나 상징 카드를 꾹 누르면 글자 수정과 즐겨찾기 편집을 할 수 있어요.</p><div className="gp-longpress"><span>꾹</span><strong>상징 카드를 1초 이상 눌러보세요</strong></div></>}
-        <div className="gp-onboarding__actions"><button type="button" onClick={onSkip}>건너뛰기</button><button type="button" onClick={onNext}>다음</button></div>
+        {step === 1 ? <><Sparkles size={46} /><h2>사용자 문장 이해 수준 설정</h2><p>사용자의 언어 발달 수준에 맞춰 AI 추천 문장 길이를 맞춤 설정할 수 있어요.</p><Link href="/settings/language">언어 수준 바로 설정하기</Link></> : <><SlidersHorizontal size={46} /><h2>보호자 편집 모드</h2><p>보호자 편집 모드 버튼을 켜거나 상징 카드를 꾹 누르면 글자 수정, 즐겨찾기, 루틴 연결까지 할 수 있어요.</p><div className="gp-longpress"><span>꾹</span><strong>상징 카드를 1초 이상 눌러보세요</strong></div></>}
+        <div className="gp-onboarding__dots" aria-hidden="true">
+          <span className={step === 1 ? 'is-active' : ''} />
+          <span className={step === 2 ? 'is-active' : ''} />
+        </div>
+        <div className="gp-onboarding__actions"><button type="button" onClick={onSkip}>건너뛰기</button><button type="button" onClick={onNext}>{step === 2 ? '시작하기' : '다음'}</button></div>
       </section>
     </div>
   )

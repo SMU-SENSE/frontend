@@ -4,11 +4,20 @@ import type { ReactNode } from 'react'
 import { AlertCircle, Inbox, LoaderCircle, RefreshCw } from 'lucide-react'
 import { Button } from './Button'
 
-export function PageLoader({ label = '내용을 불러오는 중입니다.' }: { label?: string }) {
+export function PageLoader({ label = '내용을 불러오는 중이에요.' }: { label?: string }) {
   return (
-    <div className="async-state" role="status" aria-live="polite">
-      <LoaderCircle className="async-state__spinner" size={32} aria-hidden />
-      <p>{label}</p>
+    <div className="async-state async-state--loading" role="status" aria-live="polite">
+      <div className="async-state__card">
+        <span className="async-state__badge async-state__badge--loading" aria-hidden>
+          <LoaderCircle className="async-state__spinner" size={26} />
+        </span>
+        <p className="async-state__label">{label}</p>
+        <div className="async-state__skeleton" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+      </div>
     </div>
   )
 }
@@ -24,14 +33,18 @@ export function ErrorState({
 }) {
   return (
     <div className="async-state async-state--error" role="alert">
-      <AlertCircle size={36} aria-hidden />
-      <h3>{title}</h3>
-      <p>{message}</p>
-      {onRetry ? (
-        <Button variant="outline" leftIcon={<RefreshCw size={17} />} onClick={onRetry}>
-          다시 시도
-        </Button>
-      ) : null}
+      <div className="async-state__card">
+        <span className="async-state__badge async-state__badge--error" aria-hidden>
+          <AlertCircle size={28} />
+        </span>
+        <h3>{title}</h3>
+        <p>{message}</p>
+        {onRetry ? (
+          <Button variant="outline" leftIcon={<RefreshCw size={17} />} onClick={onRetry}>
+            다시 시도
+          </Button>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -47,10 +60,14 @@ export function EmptyState({
 }) {
   return (
     <div className="async-state async-state--empty">
-      <Inbox size={38} aria-hidden />
-      <h3>{title}</h3>
-      <p>{description}</p>
-      {action}
+      <div className="async-state__card">
+        <span className="async-state__badge async-state__badge--empty" aria-hidden>
+          <Inbox size={28} />
+        </span>
+        <h3>{title}</h3>
+        <p>{description}</p>
+        {action}
+      </div>
     </div>
   )
 }

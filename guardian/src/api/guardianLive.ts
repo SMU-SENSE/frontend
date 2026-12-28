@@ -8,6 +8,7 @@ export interface LiveBoardCategory {
   id: LiveId
   name: string
   color: string
+  icon?: string | null
   displayOrder: number
 }
 
@@ -316,14 +317,14 @@ export const guardianLiveApi = {
     return apiRequest<void>(`/api/v1/me/aac-users/${userId}/devices/${deviceId}`, { method: 'DELETE' })
   },
 
-  async createCategory(userId: number, input: { name: string; color: string; displayOrder: number }): Promise<LiveBoardCategory> {
+  async createCategory(userId: number, input: { name: string; color: string; icon?: string; displayOrder: number }): Promise<LiveBoardCategory> {
     if (apiConfig.useMockApi) {
       return categoryToLive(await apiRequest<Category>('/api/v1/categories', { method: 'POST', body: { name: input.name, color: input.color } }))
     }
     return apiRequest<LiveBoardCategory>(`/api/v1/me/aac-users/${userId}/board/categories`, { method: 'POST', body: input })
   },
 
-  async updateCategory(userId: number, categoryId: LiveId, input: Partial<{ name: string; color: string; displayOrder: number }>): Promise<LiveBoardCategory> {
+  async updateCategory(userId: number, categoryId: LiveId, input: Partial<{ name: string; color: string; icon: string; displayOrder: number }>): Promise<LiveBoardCategory> {
     if (apiConfig.useMockApi) {
       return categoryToLive(await apiRequest<Category>(`/api/v1/categories/${categoryId}`, { method: 'PATCH', body: { name: input.name, color: input.color, order: input.displayOrder } }))
     }

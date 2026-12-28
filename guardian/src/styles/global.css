@@ -539,30 +539,54 @@ textarea:focus-visible {
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 10px;
-  padding: 13px 14px;
-  color: var(--gray-950);
-  background: white;
-  border: 1px solid var(--gray-200);
-  border-radius: 12px;
-  box-shadow: var(--shadow-md);
-  font-size: 0.87rem;
+  padding: 8px 8px 8px 14px;
+  color: var(--mm-ink, #0b1238);
+  background: var(--mm-surface, #ffffff);
+  border: 1px solid var(--mm-border, #e2e8e5);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(6, 5, 79, 0.14);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.toast--success {
+  border-color: var(--mm-green-border, #a6dec7);
+}
+
+.toast--error {
+  border-color: var(--mm-danger-border, #f5c2be);
 }
 
 .toast--success > svg {
-  color: var(--green-500);
+  color: var(--mm-green, #149e69);
 }
 
 .toast--error > svg {
-  color: var(--red-600);
+  color: var(--mm-danger, #b42318);
 }
 
 .toast button {
   display: grid;
-  padding: 4px;
-  color: var(--gray-600);
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--mm-ink-muted, #61716b);
   background: transparent;
   border: 0;
+  border-radius: 10px;
   cursor: pointer;
+}
+
+.toast button:hover {
+  background: var(--mm-surface-subtle, #f7faf8);
+  color: var(--mm-navy, #06054f);
+}
+
+.toast button:focus-visible {
+  outline: 3px solid var(--mm-green, #149e69);
+  outline-offset: 1px;
 }
 
 .app-shell {
@@ -1204,32 +1228,94 @@ textarea:focus-visible {
 .async-state {
   display: grid;
   place-items: center;
-  align-content: center;
-  min-height: 320px;
-  padding: 34px;
-  color: var(--gray-600);
+  min-height: 300px;
+  padding: 28px 20px;
+  color: var(--mm-ink-muted, #61716b);
   text-align: center;
+  word-break: keep-all;
 }
 
-.async-state > svg {
-  margin-bottom: 12px;
-  color: var(--green-500);
+.async-state__card {
+  width: min(100%, 420px);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 32px 26px;
+  border-radius: 22px;
+  background: var(--mm-surface, #ffffff);
+  border: 1px solid var(--mm-border, #e2e8e5);
+  box-shadow: var(--mm-shadow-sm, 0 1px 2px rgba(6, 5, 79, 0.04));
+}
+
+.async-state__badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.async-state__badge--loading,
+.async-state__badge--empty {
+  background: var(--mm-green-soft, #e6f7f1);
+  color: var(--mm-green, #149e69);
+}
+
+.async-state__badge--error {
+  background: var(--mm-danger-soft, #fff1f0);
+  color: var(--mm-danger, #b42318);
 }
 
 .async-state h3 {
-  margin-bottom: 7px;
-  color: var(--navy-950);
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--mm-navy, #06054f);
 }
 
 .async-state p {
-  max-width: 420px;
-  margin-bottom: 15px;
-  font-size: 0.86rem;
+  margin: 0;
+  max-width: 340px;
+  font-size: 0.875rem;
   line-height: 1.6;
+  color: var(--mm-ink-muted, #61716b);
 }
 
-.async-state--error > svg {
-  color: var(--red-600);
+.async-state__label {
+  font-weight: 600;
+  color: var(--mm-ink-secondary, #42524d);
+}
+
+.async-state__skeleton {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.async-state__skeleton span {
+  height: 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eef2f0 0%, #e1eae5 50%, #eef2f0 100%);
+  background-size: 200% 100%;
+  animation: mmShimmer 1.3s ease-in-out infinite;
+}
+
+.async-state__skeleton span:nth-child(2) { width: 82%; margin: 0 auto; }
+.async-state__skeleton span:nth-child(3) { width: 64%; margin: 0 auto; }
+
+@keyframes mmShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .async-state__spinner,
+  .async-state__skeleton span {
+    animation: none;
+  }
 }
 
 .settings-section + .settings-section {

@@ -1,4 +1,6 @@
 import type { ApiErrorBody } from '../types/models'
+import { fetchWithRetry, isRetryableStatus } from '../lib/httpRetry'
+import { networkStatus } from '../lib/networkStatus'
 import { mockRequest } from './mock'
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080').replace(
@@ -13,6 +15,7 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code = 'API_ERROR',
     public readonly fieldErrors?: Record<string, string>,
+    public readonly retryable = false,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -41,16 +44,20 @@ let csrfToken: CsrfTokenResponse | null = null
 
 const isMutation = (method: string) => !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
 
-function routeToSystemError(path: '/error' | '/error/network') {
-  if (typeof window === 'undefined') return
-  if (window.location.pathname.startsWith('/error')) return
-
-  try {
-    sessionStorage.setItem('malmoa-error-retry-url', window.location.href)
-  } catch {
-    // 저장소를 사용할 수 없는 환경에서도 오류 화면 이동은 유지한다.
+function friendlyNetworkMessage() {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return '인터넷 연결이 끊어졌어요. 연결이 돌아오면 다시 시도해 주세요.'
   }
-  window.location.assign(path)
+  return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
+}
+
+function friendlyServerMessage(status: number, fallback?: string) {
+  if (fallback && fallback.trim()) return fallback
+  if (status === 429) return '요청이 잠시 몰렸어요. 몇 초 후 다시 시도해 주세요.'
+  if (status === 502 || status === 503 || status === 504) {
+    return '서버 응답이 지연되고 있어요. 잠시 후 다시 시도해 주세요.'
+  }
+  return '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.'
 }
 
 async function parseError(response: Response) {
@@ -60,12 +67,12 @@ async function parseError(response: Response) {
   } catch {
     // JSON 본문이 아니면 기본 오류 메시지를 사용한다.
   }
-  return new ApiError(
-    errorBody.message ?? '요청을 처리하지 못했습니다.',
-    response.status,
-    errorBody.code,
-    errorBody.fieldErrors,
-  )
+  const retryable = isRetryableStatus(response.status)
+  const message =
+    response.status >= 500 || response.status === 429
+      ? friendlyServerMessage(response.status, errorBody.message)
+      : (errorBody.message ?? '요청을 처리하지 못했어요.')
+  return new ApiError(message, response.status, errorBody.code, errorBody.fieldErrors, retryable)
 }
 
 async function ensureCsrfToken(force = false) {
@@ -73,27 +80,34 @@ async function ensureCsrfToken(force = false) {
 
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}/api/v1/auth/csrf`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    })
+    response = await fetchWithRetry(
+      () =>
+        fetch(`${API_BASE_URL}/api/v1/auth/csrf`, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        }),
+      { method: 'GET', maxRetries: 1 },
+    )
   } catch {
-    routeToSystemError('/error/network')
-    throw new ApiError('네트워크에 연결되지 않았어요.', 0, 'NETWORK_ERROR')
+    const message = friendlyNetworkMessage()
+    networkStatus.reportFailure(message)
+    throw new ApiError(message, 0, 'NETWORK_ERROR', undefined, true)
   }
 
   if (!response.ok) {
-    if (response.status >= 500) routeToSystemError('/error')
-    throw await parseError(response)
+    const err = await parseError(response)
+    if (response.status >= 500) networkStatus.reportFailure(err.message)
+    throw err
   }
+  networkStatus.reportSuccess()
   const payload = (await response.json()) as ApiEnvelope<CsrfTokenResponse>
   csrfToken = payload.data
   return csrfToken
 }
 
 async function requestReal<T>(path: string, options: RequestOptions, retryCsrf = true): Promise<T> {
-  const method = options.method ?? (options.body === undefined ? 'GET' : 'POST')
+  const method = String(options.method ?? (options.body === undefined ? 'GET' : 'POST')).toUpperCase()
   const { body, skipCsrf, ...fetchOptions } = options
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json')
@@ -106,16 +120,22 @@ async function requestReal<T>(path: string, options: RequestOptions, retryCsrf =
 
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...fetchOptions,
-      method,
-      headers,
-      credentials: 'include',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    routeToSystemError('/error/network')
-    throw new ApiError('네트워크에 연결되지 않았어요.', 0, 'NETWORK_ERROR')
+    response = await fetchWithRetry(
+      () =>
+        fetch(`${API_BASE_URL}${path}`, {
+          ...fetchOptions,
+          method,
+          headers,
+          credentials: 'include',
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+      { method, maxRetries: 2, signal: fetchOptions.signal },
+    )
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'AbortError') throw error
+    const message = friendlyNetworkMessage()
+    networkStatus.reportFailure(message)
+    throw new ApiError(message, 0, 'NETWORK_ERROR', undefined, true)
   }
 
   if (!response.ok) {
@@ -129,9 +149,12 @@ async function requestReal<T>(path: string, options: RequestOptions, retryCsrf =
       return requestReal<T>(path, options, false)
     }
 
-    if (response.status >= 500) routeToSystemError('/error')
-    throw await parseError(response)
+    const err = await parseError(response)
+    if (response.status >= 500) networkStatus.reportFailure(err.message)
+    throw err
   }
+
+  networkStatus.reportSuccess()
 
   if (response.status === 204) return undefined as T
   if ((response.headers.get('content-type') ?? '').includes('application/pdf')) {
@@ -159,7 +182,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     } catch (error) {
       const mockError = error as Error & { status?: number; code?: string }
       throw new ApiError(
-        mockError.message || '요청을 처리하지 못했습니다.',
+        mockError.message || '요청을 처리하지 못했어요.',
         mockError.status ?? 500,
         mockError.code,
       )
@@ -168,7 +191,6 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   return requestReal<T>(path, options)
 }
-
 
 export async function apiRawRequest<T>(
   path: string,
@@ -190,27 +212,36 @@ export async function apiRawRequest<T>(
 
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...fetchOptions,
-      method,
-      headers,
-      credentials: 'include',
-      body,
-    })
-  } catch {
-    routeToSystemError('/error/network')
-    throw new ApiError('네트워크에 연결되지 않았어요.', 0, 'NETWORK_ERROR')
+    response = await fetchWithRetry(
+      () =>
+        fetch(`${API_BASE_URL}${path}`, {
+          ...fetchOptions,
+          method,
+          headers,
+          credentials: 'include',
+          body,
+        }),
+      { method, maxRetries: 2, signal: fetchOptions.signal },
+    )
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'AbortError') throw error
+    const message = friendlyNetworkMessage()
+    networkStatus.reportFailure(message)
+    throw new ApiError(message, 0, 'NETWORK_ERROR', undefined, true)
   }
 
   if (!response.ok) {
     if (response.status === 403 && isMutation(method) && !skipCsrf) csrfToken = null
-    if (response.status >= 500) routeToSystemError('/error')
-    throw await parseError(response)
+    const err = await parseError(response)
+    if (response.status >= 500) networkStatus.reportFailure(err.message)
+    throw err
   }
+  networkStatus.reportSuccess()
+
   if (response.status === 204) return undefined as T
 
   const contentType = response.headers.get('content-type') ?? ''
-  if (contentType.includes('application/pdf') || options.headers && new Headers(options.headers).get('Accept') === 'application/pdf') {
+  if (contentType.includes('application/pdf') || (options.headers && new Headers(options.headers).get('Accept') === 'application/pdf')) {
     return (await response.blob()) as T
   }
 

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
   BarChart3,
+  HeartHandshake,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -24,6 +25,7 @@ import { authApi } from '../../api/auth'
 import { ApiError } from '../../api/client'
 import { clearPairingSecrets, guardianLiveApi, type LiveRoutine } from '../../api/guardianLive'
 import { ErrorState, PageLoader } from '../../components/ui/AsyncState'
+import { GuardianUserRequired } from '../../components/guardian/GuardianUserRequired'
 import { useToast } from '../../components/ui/ToastProvider'
 import { useAuthStore } from '../../stores/authStore'
 import { usePreferencesStore } from '../../stores/preferencesStore'
@@ -73,9 +75,10 @@ export default function SettingsPage() {
       queryClient.setQueryData(['aac-users'], (current: typeof usersQuery.data) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       )
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', updated.id] })
       const columns = updated.gridSize === 'GRID_2X2' ? 2 : updated.gridSize === 'GRID_3X3' ? 3 : 4
       if (columns >= 3) patchPreferences({ gridColumns: columns as 3 | 4 })
-      showToast('화면 격자 설정이 저장되었습니다.')
+      showToast('화면 격자 설정이 저장되었어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -87,8 +90,9 @@ export default function SettingsPage() {
       queryClient.setQueryData(['aac-users'], (current: typeof usersQuery.data) =>
         current?.map((item) => (item.id === updated.id ? updated : item)),
       )
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', updated.id] })
       patchPreferences({ voiceRate: updated.speechRate ?? 1 })
-      showToast('TTS 음성 설정이 저장되었습니다.')
+      showToast('TTS 음성 설정이 저장되었어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -113,9 +117,10 @@ export default function SettingsPage() {
       enabled: routine.enabled,
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-routines', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-routines', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
       setRoutineModalOpen(false)
-      showToast('루틴이 추가되었습니다.')
+      showToast('루틴이 추가되었어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -130,15 +135,24 @@ export default function SettingsPage() {
       enabled,
       lastTriggeredDate: routine.lastTriggeredDate,
     }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['guardian-routines', user?.id] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['guardian-routines', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
+    },
     onError: (error) => showToast(error.message, 'error'),
   })
 
   const deleteRoutineMutation = useMutation({
-    mutationFn: (routineId: string | number) => guardianLiveApi.deleteRoutine(user!.id, routineId),
+    mutationFn: (routineId: string | number) => {
+      const routine = routinesQuery.data?.find(item => String(item.id) === String(routineId))
+      if (!routine || !user) throw new Error('루틴을 찾을 수 없어요.')
+      return guardianLiveApi.updateRoutine(user.id, routine.id, {...routine, enabled:false})
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-routines', user?.id] })
-      showToast('루틴을 비활성화했습니다. 서버에서 비활성 루틴은 목록에 유지됩니다.')
+      void queryClient.invalidateQueries({ queryKey: ['guardian-routines', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['routine-planner', user?.id] })
+      showToast('루틴을 일시 중지했어요. 목록에서 다시 사용할 수 있어요.')
     },
     onError: (error) => showToast(error.message, 'error'),
   })
@@ -181,10 +195,10 @@ export default function SettingsPage() {
   if (usersQuery.isLoading || (user && routinesQuery.isLoading)) return <PageLoader label="사용자 설정을 불러오는 중입니다." />
   const settingsError = usersQuery.error ?? routinesQuery.error
   if (settingsError) return <ErrorState message={settingsError.message} onRetry={() => { usersQuery.refetch(); routinesQuery.refetch() }} />
-  if (!user) return <ErrorState message="연결된 AAC 사용자가 없습니다." onRetry={() => usersQuery.refetch()} />
+  if (!user) return <GuardianUserRequired />
 
   return (
-    <main className="gp-page">
+    <div className="gp-page">
       <header className="gp-page__title">
         <Link className="gp-back" href="/" aria-label="메인으로 돌아가기"><ChevronLeft size={30} /></Link>
         <h1>환경 설정</h1>
@@ -247,11 +261,11 @@ export default function SettingsPage() {
 
       <section className="gp-card gp-routine-card">
         <div className="gp-routine-head">
-          <div><h2>루틴 스케줄러</h2><p>지정 시간에 완성형 문장 자동 팝업</p></div>
+          <div><h2>루틴 스케줄러</h2><p>반복 일정과 상황별 표현 관리</p><Link href="/recommendations/routine" className="gp-settings-routine-link">맞춤형 루틴 및 활동 기록 <ChevronRight size={16} /></Link></div>
           <button type="button" className="gp-add-button" onClick={() => setRoutineModalOpen(true)}><Plus size={19} /> 추가</button>
         </div>
         <div className="gp-routine-list">
-          {routines.length === 0 ? <p className="gp-empty">등록된 루틴이 없어요. ‘추가’를 눌러 필요한 알림을 직접 설정해 주세요.</p> : null}
+          {routines.length === 0 ? <p className="gp-empty">등록된 루틴이 없어요. ‘추가’를 눌러 일정을 직접 설정해 주세요.</p> : null}
           {routines.map((routine) => (
             <div className="gp-routine-row" key={routine.id}>
               <Clock3 className="gp-routine-clock" size={31} />
@@ -263,6 +277,8 @@ export default function SettingsPage() {
                 type="button"
                 role="switch"
                 aria-checked={routine.enabled}
+                aria-label={routine.sentence+' 루틴 사용'}
+                disabled={updateRoutineMutation.isPending || deleteRoutineMutation.isPending}
                 className={routine.enabled ? 'gp-switch is-on' : 'gp-switch'}
                 onClick={() => { const source = routinesQuery.data?.find((item) => String(item.id) === String(routine.id)); if (source) updateRoutineMutation.mutate({ routine: source, enabled: !source.enabled }) }}
               ><i /></button>
@@ -272,7 +288,19 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <Link href="/settings/care#device-sync-center" className="gp-settings-sync-strip">
+        <div>
+          기기 동기화 상태 확인
+          <small>AAC 판·음성·격자·루틴이 사용자 기기에 반영됐는지 확인해요.</small>
+        </div>
+        <ChevronRight size={22} />
+      </Link>
+
       <div className="gp-lower-grid">
+        <Link className="gp-card gp-shortcut" href="/settings/care">
+          <span className="gp-shortcut__icon"><HeartHandshake size={31} /></span>
+          <div><strong>보호자 소통 센터</strong><small>오늘의 소통 · 상황별 표현 · 소통 일지</small></div><ChevronRight size={28} />
+        </Link>
         <Link className="gp-card gp-shortcut" href="/settings/report">
           <span className="gp-shortcut__icon"><BarChart3 size={31} /></span>
           <div><strong>사용 기록 조회</strong><small>기간별 발화 기록 및 PDF 내보내기</small></div><ChevronRight size={28} />
@@ -301,7 +329,7 @@ export default function SettingsPage() {
 
       <button type="button" className="gp-help" aria-label="도움말" onClick={() => window.alert('말모아 보호자\n설정 · 카드 편집 · 사용자 연결 및 리포트 기능을 제공합니다.')}>?</button>
       {routineModalOpen ? <RoutineModal saving={createRoutineMutation.isPending} onClose={() => { if (!createRoutineMutation.isPending) setRoutineModalOpen(false) }} onSave={(routine) => createRoutineMutation.mutate(routine)} /> : null}
-    </main>
+    </div>
   )
 }
 

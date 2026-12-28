@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
+import '../styles/malmoa-tokens.css'
 import '../styles/global.css'
 import '../styles/figma-flow.css'
 import '../styles/figma-restore.css'

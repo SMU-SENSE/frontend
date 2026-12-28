@@ -1,0 +1,44 @@
+/* 말모아(MALMOA) 공용 디자인 토큰 — DESIGN_SOURCE.md 기준 */
+:root {
+  --mm-navy: #06054f;
+  --mm-navy-soft: #eef0f7;
+  --mm-green: #149e69;
+  --mm-green-hover: #0f7a52;
+  --mm-green-pressed: #0a6140;
+  --mm-green-soft: #e6f7f1;
+  --mm-green-border: #a6dec7;
+
+  --mm-bg: #f5f7f8;
+  --mm-surface: #ffffff;
+  --mm-surface-subtle: #f7faf8;
+  --mm-border: #e2e8e5;
+  --mm-border-strong: #cdd7d2;
+
+  --mm-ink: #0b1238;
+  --mm-ink-secondary: #42524d;
+  --mm-ink-muted: #61716b;
+
+  --mm-warning: #8f5c00;
+  --mm-warning-soft: #fff6df;
+  --mm-warning-border: #ecd598;
+  --mm-danger: #b42318;
+  --mm-danger-soft: #fff1f0;
+  --mm-danger-border: #f5c2be;
+
+  --mm-radius-sm: 10px;
+  --mm-radius-md: 14px;
+  --mm-radius-lg: 20px;
+  --mm-radius-xl: 24px;
+  --mm-radius-pill: 999px;
+
+  --mm-shadow-sm: 0 1px 2px rgba(6, 5, 79, 0.04), 0 4px 12px rgba(6, 5, 79, 0.04);
+  --mm-shadow-card: 0 2px 6px rgba(6, 5, 79, 0.03), 0 12px 28px rgba(6, 5, 79, 0.05);
+  --mm-touch: 44px;
+  --mm-focus-ring: 0 0 0 3px rgba(20, 158, 105, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    scroll-behavior: auto;
+  }
+}

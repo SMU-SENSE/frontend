@@ -66,8 +66,11 @@ export default function SentencesPage() {
   })
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
-    queryClient.invalidateQueries({ queryKey: ['aac-ai-context', activeUser?.id] })
+    void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
+    void queryClient.invalidateQueries({ queryKey: ['aac-ai-context', activeUser?.id] })
+    void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
+    void queryClient.invalidateQueries({ queryKey: ['care-history', activeUser?.id] })
+    void queryClient.invalidateQueries({ queryKey: ['routine-planner', activeUser?.id] })
   }
 
   const createCategory = useMutation({

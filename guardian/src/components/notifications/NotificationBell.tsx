@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { aacUserApi } from '../../api/aacUsers'
 import { apiConfig } from '../../api/client'
 import { type GuardianNotification, notificationsApi } from '../../api/notifications'
+import { subscribeGuardianEvents } from '../../lib/guardianEventStream'
 import styles from './NotificationBell.module.css'
 
 function formatCreatedAt(value: string) {
@@ -33,10 +34,10 @@ export function NotificationBell() {
 
   useEffect(() => {
     if (!user || apiConfig.useMockApi) return
-    const source = new EventSource(`${apiConfig.baseUrl}/api/v1/me/aac-users/${user.id}/events`, { withCredentials: true })
-    const refresh = () => queryClient.invalidateQueries({ queryKey: ['guardian-notifications', user.id] })
-    source.addEventListener('ALERT', refresh)
-    return () => source.close()
+    const refresh = () => {
+      void queryClient.invalidateQueries({ queryKey: ['guardian-notifications', user.id] })
+    }
+    return subscribeGuardianEvents(user.id, { ALERT: refresh })
   }, [user?.id, queryClient])
 
   const markRead = useMutation({

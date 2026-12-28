@@ -41,7 +41,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       lastShown.current = { message, type, at: now }
       const id = ++nextId.current
       setToasts((current) => [...current.slice(-2), { id, message, type }])
-      window.setTimeout(() => dismiss(id), 3000)
+      window.setTimeout(() => dismiss(id), type === 'error' ? 4000 : 3000)
     },
     [dismiss],
   )
@@ -53,7 +53,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toast-region" aria-live="polite" aria-atomic="true">
         {toasts.map((toast) => (
-          <div className={`toast toast--${toast.type}`} key={toast.id}>
+          <div
+            className={`toast toast--${toast.type}`}
+            role={toast.type === 'error' ? 'alert' : 'status'}
+            key={toast.id}
+          >
             {toast.type === 'success' ? (
               <CheckCircle2 size={20} aria-hidden />
             ) : (

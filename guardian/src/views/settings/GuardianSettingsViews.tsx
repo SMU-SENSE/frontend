@@ -2,7 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   GripVertical,
   MapPin,
   Play,
@@ -16,6 +18,7 @@ import { aacUserApi } from '../../api/aacUsers'
 import { guardianLiveApi, type LivePlace } from '../../api/guardianLive'
 import { apiConfig } from '../../api/client'
 import { ErrorState, PageLoader } from '../../components/ui/AsyncState'
+import { GuardianUserRequired } from '../../components/guardian/GuardianUserRequired'
 import { useToast } from '../../components/ui/ToastProvider'
 import type { BackendVoiceType } from '../../types/models'
 import { speakKorean } from '../../lib/koreanSpeech'
@@ -100,10 +103,11 @@ export function LanguageLevelPage() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['aac-users'] })
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
-      queryClient.invalidateQueries({ queryKey: ['communication-profile', user?.id] })
-      queryClient.invalidateQueries({ queryKey: ['aac-ai-context', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['aac-users'] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['communication-profile', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['aac-ai-context', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
       showToast('AI 문장 개인화 설정이 저장되었습니다.')
     },
     onError: (error) => showToast(error.message, 'error'),
@@ -116,10 +120,10 @@ export function LanguageLevelPage() {
   if (error) {
     return <ErrorState message={error.message} onRetry={() => { users.refetch(); profile.refetch() }} />
   }
-  if (!user) return <ErrorState message="연결된 AAC 사용자가 없습니다." onRetry={() => users.refetch()} />
+  if (!user) return <GuardianUserRequired />
 
   return (
-    <main className="gp-subpage">
+    <div className="gp-subpage">
       <ProductTitle title="AI 문장 추천 수준 설정" />
       <section className="gp-sub-card">
         <h2>사용자가 어느 정도 수준의 문장을 이해할 수 있나요?</h2>
@@ -149,7 +153,7 @@ export function LanguageLevelPage() {
             style={{ maxWidth: 180, minHeight: 44, border: '1px solid #dedee5', borderRadius: 10, padding: '0 12px' }}
           />
         </label>
-        <div style={{ display: 'grid', gap: 12 }}>
+        <div className="gp-checkbox-list">
           <label><input type="checkbox" checked={easyWordsPreferred} onChange={(event) => setEasyWordsPreferred(event.target.checked)} /> 쉬운 단어를 우선 사용</label>
           <label><input type="checkbox" checked={abstractRestricted} onChange={(event) => setAbstractRestricted(event.target.checked)} /> 추상적인 표현을 제한</label>
           <label><input type="checkbox" checked={complexGrammarRestricted} onChange={(event) => setComplexGrammarRestricted(event.target.checked)} /> 복잡한 문법을 제한</label>
@@ -159,7 +163,7 @@ export function LanguageLevelPage() {
           {mutation.isPending ? '저장 중…' : '저장하기'}
         </button>
       </section>
-    </main>
+    </div>
   )
 }
 
@@ -178,6 +182,7 @@ export function CategoryEditorPage() {
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null)
   const [color, setColor] = useState('#149E69')
   const [dragId, setDragId] = useState<string | null>(null)
+  const [sortPending, setSortPending] = useState(false)
   const [iconMap, setIconMap] = useState<Record<string, string>>({})
 
   useEffect(() => {
@@ -202,19 +207,20 @@ export function CategoryEditorPage() {
   const items = useMemo(
     () => [...(board.data?.categories ?? [])]
       .sort((x, y) => x.displayOrder - y.displayOrder)
-      .map((item) => ({ id: String(item.id), liveId: item.id, name: item.name, color: item.color, order: item.displayOrder })),
+      .map((item) => ({ id: String(item.id), liveId: item.id, name: item.name, color: item.color, icon: item.icon, order: item.displayOrder })),
     [board.data?.categories],
   )
 
   const createMutation = useMutation({
     mutationFn: () => {
       if (!user) throw new Error('연결된 AAC 사용자가 없습니다.')
-      return guardianLiveApi.createCategory(user.id, { name: name.trim(), color, displayOrder: items.length })
+      return guardianLiveApi.createCategory(user.id, { name: name.trim(), color, icon, displayOrder: items.length })
     },
     onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
       const createdId = String('id' in created ? created.id : '')
-      if (createdId) {
+      if (createdId && apiConfig.useMockApi) {
         const nextIcons = { ...iconMap, [createdId]: icon }
         setIconMap(nextIcons)
         window.localStorage.setItem(`malmoa-category-icons-${user?.id}`, JSON.stringify(nextIcons))
@@ -231,13 +237,16 @@ export function CategoryEditorPage() {
       if (!user || !editingCategoryId) throw new Error('편집할 카테고리가 없습니다.')
       const item = items.find((entry) => entry.id === editingCategoryId)
       if (!item) throw new Error('카테고리를 찾을 수 없습니다.')
-      return guardianLiveApi.updateCategory(user.id, item.liveId, { name: name.trim(), color })
+      return guardianLiveApi.updateCategory(user.id, item.liveId, { name: name.trim(), color, icon })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
-      const nextIcons = { ...iconMap, [editingCategoryId!]: icon }
-      setIconMap(nextIcons)
-      window.localStorage.setItem(`malmoa-category-icons-${user?.id}`, JSON.stringify(nextIcons))
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
+      if (apiConfig.useMockApi) {
+        const nextIcons = { ...iconMap, [editingCategoryId!]: icon }
+        setIconMap(nextIcons)
+        window.localStorage.setItem(`malmoa-category-icons-${user?.id}`, JSON.stringify(nextIcons))
+      }
       setEditingCategoryId(null)
       setName('')
       setIcon('📁')
@@ -251,7 +260,7 @@ export function CategoryEditorPage() {
     setEditingCategoryId(item.id)
     setName(item.name)
     setColor(item.color || '#149E69')
-    setIcon(iconMap[item.id] || DEFAULT_CATEGORY_ICONS[item.name] || '📁')
+    setIcon(item.icon || iconMap[item.id] || DEFAULT_CATEGORY_ICONS[item.name] || '📁')
   }
 
   function cancelEditingCategory() {
@@ -264,7 +273,8 @@ export function CategoryEditorPage() {
   const removeMutation = useMutation({
     mutationFn: (categoryId: string) => guardianLiveApi.deleteCategory(user!.id, /^\d+$/.test(categoryId) ? Number(categoryId) : categoryId),
     onSuccess: (_result, categoryId) => {
-      queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['guardian-board', user?.id] })
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', user?.id] })
       const nextIcons = { ...iconMap }
       delete nextIcons[categoryId]
       setIconMap(nextIcons)
@@ -274,31 +284,55 @@ export function CategoryEditorPage() {
     onError: (error) => showToast(error.message, 'error'),
   })
 
+  async function persistCategoryOrder(next: typeof items) {
+    if (!user || sortPending) return
+    setSortPending(true)
+    try {
+      await Promise.all(next.map((item, displayOrder) => guardianLiveApi.updateCategory(user.id, item.liveId, { displayOrder })))
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['guardian-board', user.id] }),
+        queryClient.invalidateQueries({ queryKey: ['care-device-versions', user.id] }),
+      ])
+      showToast('카테고리 순서를 저장했습니다.')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '카테고리 순서를 저장하지 못했습니다.', 'error')
+    } finally {
+      setSortPending(false)
+    }
+  }
+
   async function moveCategory(targetId: string) {
-    if (!dragId || dragId === targetId || !user) return
+    if (!dragId || dragId === targetId || !user || sortPending) return
     const next = [...items]
     const from = next.findIndex((item) => item.id === dragId)
     const to = next.findIndex((item) => item.id === targetId)
     if (from < 0 || to < 0) return
     next.splice(to, 0, next.splice(from, 1)[0])
     setDragId(null)
-    try {
-      await Promise.all(next.map((item, displayOrder) => guardianLiveApi.updateCategory(user.id, item.liveId, { displayOrder })))
-      await queryClient.invalidateQueries({ queryKey: ['guardian-board', user.id] })
-      showToast('카테고리 순서를 저장했습니다.')
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '카테고리 순서를 저장하지 못했습니다.', 'error')
-    }
+    await persistCategoryOrder(next)
+  }
+
+  async function shiftCategory(itemId: string, offset: -1 | 1) {
+    const from = items.findIndex((item) => item.id === itemId)
+    const to = from + offset
+    if (from < 0 || to < 0 || to >= items.length || sortPending) return
+    const next = [...items]
+    ;[next[from], next[to]] = [next[to], next[from]]
+    await persistCategoryOrder(next)
   }
 
   if (users.isLoading || (user && board.isLoading)) return <PageLoader label="카테고리를 불러오는 중입니다." />
   const error = users.error ?? board.error
   if (error) return <ErrorState message={error.message} onRetry={() => { users.refetch(); board.refetch() }} />
-  if (!user || !board.data) return <ErrorState message="연결된 AAC 사용자가 없습니다." onRetry={() => users.refetch()} />
+  if (!user) return <GuardianUserRequired />
+  if (!board.data) return <ErrorState message="카테고리를 불러오지 못했습니다." onRetry={() => board.refetch()} />
 
   return (
-    <main className="gp-category-page">
+    <div className="gp-category-page">
       <section className="gp-category-maker">
+        <div className="gp-subnav-row">
+          <Link className="gp-subnav-back" href="/settings" aria-label="환경 설정으로 돌아가기"><ChevronLeft size={20} /> 환경 설정</Link>
+        </div>
         <div className="gp-category-preview"><span>{icon}</span><strong>{name || '카테고리 이름'}</strong></div>
         <h3>아이콘</h3>
         <div className="gp-icon-palette">{CATEGORY_ICONS.map((value) => <button type="button" key={value} className={icon === value ? 'is-selected' : ''} onClick={() => setIcon(value)}>{value}</button>)}</div>
@@ -307,19 +341,19 @@ export function CategoryEditorPage() {
         <h3>대표 색상</h3>
         <div className="gp-color-palette">{CATEGORY_COLORS.map((value) => <button type="button" aria-label={`색상 ${value}`} key={value} className={color === value ? 'is-selected' : ''} style={{ background: value }} onClick={() => setColor(value)} />)}</div>
         <button type="button" className="gp-category-add" disabled={!name.trim() || createMutation.isPending || editMutation.isPending} onClick={() => editingCategoryId ? editMutation.mutate() : createMutation.mutate()}>{editingCategoryId ? '카테고리 변경 저장' : '＋ 카테고리 추가'}</button>
-        {editingCategoryId ? <button type="button" disabled={editMutation.isPending} onClick={cancelEditingCategory}>편집 취소</button> : null}
+        {editingCategoryId ? <button type="button" className="gp-category-cancel" disabled={editMutation.isPending} onClick={cancelEditingCategory}>편집 취소</button> : null}
       </section>
       <section className="gp-category-list">
         <h1>내 카테고리 ({items.length}개)</h1>
-        <p>⠿ 아이콘을 드래그해서 순서 변경</p>
+        <p>⠿ 드래그하거나 ↑↓ 버튼으로 순서 변경</p>
         {items.map((item, index) => {
           const isDefault = DEFAULT_CATEGORY_NAMES.includes(item.name)
-          const categoryIcon = iconMap[item.id] || DEFAULT_CATEGORY_ICONS[item.name] || CATEGORY_ICONS[index % CATEGORY_ICONS.length]
+          const categoryIcon = item.icon || iconMap[item.id] || DEFAULT_CATEGORY_ICONS[item.name] || CATEGORY_ICONS[index % CATEGORY_ICONS.length]
           return (
             <div
               className={dragId === item.id ? 'gp-category-row is-dragging' : 'gp-category-row'}
               key={item.id}
-              draggable
+              draggable={!sortPending}
               onDragStart={() => setDragId(item.id)}
               onDragEnd={() => setDragId(null)}
               onDragOver={(event) => event.preventDefault()}
@@ -328,15 +362,21 @@ export function CategoryEditorPage() {
               <GripVertical />
               <span style={{ background: `${item.color}20`, color: item.color }}>{categoryIcon}</span>
               <strong>{item.name}</strong>
-              <button type="button" aria-label={`${item.name} 편집`} disabled={editMutation.isPending || createMutation.isPending} onClick={() => startEditingCategory(item)}>편집</button>
-              {isDefault
-                ? <em>기본</em>
-                : <button type="button" aria-label={`${item.name} 삭제`} disabled={removeMutation.isPending} onClick={() => { if (window.confirm('카테고리를 삭제할까요? 카드가 남아 있으면 먼저 이동하거나 삭제해야 합니다.')) removeMutation.mutate(item.id) }}><Trash2 size={19} /></button>}
+              <div className="gp-category-actions">
+                <span className="gp-category-order" aria-label={`${item.name} 순서 변경`}>
+                  <button type="button" aria-label={`${item.name} 위로 이동`} disabled={index === 0 || sortPending} onClick={() => void shiftCategory(item.id, -1)}><ChevronUp size={19} /></button>
+                  <button type="button" aria-label={`${item.name} 아래로 이동`} disabled={index === items.length - 1 || sortPending} onClick={() => void shiftCategory(item.id, 1)}><ChevronDown size={19} /></button>
+                </span>
+                <button type="button" className="gp-category-btn" aria-label={`${item.name} 편집`} disabled={editMutation.isPending || createMutation.isPending || sortPending} onClick={() => startEditingCategory(item)}>편집</button>
+                {isDefault
+                  ? <em>기본</em>
+                  : <button type="button" className="gp-category-btn gp-category-btn--danger" aria-label={`${item.name} 삭제`} disabled={removeMutation.isPending || sortPending} onClick={() => { if (window.confirm('카테고리를 삭제할까요? 카드가 남아 있으면 먼저 이동하거나 삭제해야 합니다.')) removeMutation.mutate(item.id) }}><Trash2 size={19} /></button>}
+              </div>
             </div>
           )
         })}
       </section>
-    </main>
+    </div>
   )
 }
 
@@ -365,6 +405,7 @@ export function VoiceSettingsPage() {
       queryClient.setQueryData(['aac-users'], (current: typeof users.data) =>
         current?.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
       )
+      void queryClient.invalidateQueries({ queryKey: ['care-device-versions', updated.id] })
       showToast('음성 설정이 저장되었습니다.')
     },
     onError: (error) => {
@@ -402,12 +443,15 @@ export function VoiceSettingsPage() {
 
   if (users.isLoading) return <PageLoader label="음성 설정을 불러오는 중입니다." />
   if (users.error) return <ErrorState message={users.error.message} onRetry={() => users.refetch()} />
-  if (!user) return <ErrorState message="연결된 AAC 사용자가 없습니다." onRetry={() => users.refetch()} />
+  if (!user) return <GuardianUserRequired />
 
   const currentLabel = voiceOptions.find((option) => option.value === voiceType)?.label ?? '또래 남아 아동'
 
   return (
-    <main className="gp-voice-page">
+    <div className="gp-voice-page">
+      <div className="gp-subnav-row gp-subnav-row--left">
+        <Link className="gp-subnav-back" href="/settings" aria-label="환경 설정으로 돌아가기"><ChevronLeft size={20} /> 환경 설정</Link>
+      </div>
       <div className="gp-progress"><i /><i /><i /><i className="off" /></div>
       <h1>음성 설정</h1><p>사용자에게 맞게 목소리를 고르세요</p>
       <div className="gp-voice-options">
@@ -424,17 +468,17 @@ export function VoiceSettingsPage() {
       <p role="note">기기에 설치된 한국어 음성이 부족하면 일부 목소리가 비슷하게 들릴 수 있어요.</p>
       <div className="gp-speed-title"><strong>음성 속도</strong><b>{rate.toFixed(1)}×</b></div>
       <div className="gp-speed-control">
-        <span>🐢</span><button type="button" disabled={mutation.isPending} onClick={() => saveRate(rate - 0.1)}>−</button>
+        <span aria-hidden="true">🐢</span><button type="button" aria-label="음성 속도 느리게" disabled={mutation.isPending} onClick={() => saveRate(rate - 0.1)}>−</button>
         <input type="range" aria-label="음성 속도" min="0.7" max="1.3" step="0.1" value={rate} disabled={mutation.isPending}
           onChange={(event) => setRate(Number(event.currentTarget.value))}
           onPointerUp={(event) => saveRate(Number(event.currentTarget.value))}
           onKeyUp={(event) => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) saveRate(Number(event.currentTarget.value)) }}
           onBlur={(event) => saveRate(Number(event.currentTarget.value))} />
-        <button type="button" disabled={mutation.isPending} onClick={() => saveRate(rate + 0.1)}>＋</button><span>🐰</span>
+        <button type="button" aria-label="음성 속도 빠르게" disabled={mutation.isPending} onClick={() => saveRate(rate + 0.1)}>＋</button><span aria-hidden="true">🐰</span>
       </div>
       <div className="gp-speed-scale"><span>0.7×</span><span>1.3×</span></div>
       <button type="button" className="gp-preview" onClick={preview}><span><Play size={20} fill="currentColor" /></span><div><strong>미리듣기</strong><small>{currentLabel} · {rate.toFixed(1)}×</small></div></button>
-    </main>
+    </div>
   )
 }
 
@@ -603,10 +647,10 @@ export function LocationManagerPage() {
   if (users.isLoading || (user && placesQuery.isLoading)) return <PageLoader label="장소 설정을 불러오는 중입니다." />
   const error = users.error ?? placesQuery.error
   if (error) return <ErrorState message={error.message} onRetry={() => { users.refetch(); placesQuery.refetch() }} />
-  if (!user) return <ErrorState message="연결된 AAC 사용자가 없습니다." onRetry={() => users.refetch()} />
+  if (!user) return <GuardianUserRequired />
 
   return (
-    <main className="gp-subpage">
+    <div className="gp-subpage">
       <ProductTitle title="장소 관리" />
       <div className="gp-location-grid">
         <section className="gp-place-card">
@@ -670,7 +714,7 @@ export function LocationManagerPage() {
           </div>
         </section>
       </div>
-    </main>
+    </div>
   )
 }
 
@@ -711,7 +755,7 @@ export function GuardianReportPage() {
   if (users.isLoading || (user && report.isLoading)) return <PageLoader label="리포트를 만드는 중입니다." />
   const error = users.error ?? report.error
   if (error) return <ErrorState message={error.message} onRetry={() => { users.refetch(); report.refetch() }} />
-  if (!user) return <ErrorState message="연결된 AAC 사용자가 없습니다." onRetry={() => users.refetch()} />
+  if (!user) return <GuardianUserRequired />
 
   const data = report.data
   const top = data?.topCards ?? []
@@ -732,7 +776,7 @@ export function GuardianReportPage() {
   const insight = data?.insights?.length ? data.insights.join(' ') : '실제 사용 기록이 누적되면 발화·긴급·센서 변화를 분석해 표시합니다.'
 
   return (
-    <main className="gp-subpage gp-report-page">
+    <div className="gp-subpage gp-report-page">
       <ProductTitle title="보호자 리포트" />
       <div className="gp-report-toolbar">
         <div className="gp-report-tabs">
@@ -766,7 +810,7 @@ export function GuardianReportPage() {
           <div className="gp-sensor-events">{sensors.slice(-8).reverse().map((item, index) => <article key={`${item.recordedAt}-${index}`}><strong>{item.type}</strong><span>{item.value ?? item.label ?? '-'}</span><time>{new Date(item.recordedAt).toLocaleString('ko-KR')}</time></article>)}</div>
         </section>
       </div>}
-    </main>
+    </div>
   )
 }
 

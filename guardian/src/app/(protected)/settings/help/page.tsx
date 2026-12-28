@@ -12,7 +12,7 @@ const faqs = [
 
 export default function HelpPage() {
   return (
-    <main className="gp-subpage gp-help-page">
+    <div className="gp-subpage gp-help-page">
       <header className="gp-page__title">
         <Link className="gp-back" href="/settings" aria-label="환경 설정으로 돌아가기"><ChevronLeft size={30} /></Link>
         <h1>도움말 · 버전 정보</h1>
@@ -38,6 +38,6 @@ export default function HelpPage() {
           <a className="gp-support-contact" href="mailto:support@malmoa.app"><Mail size={18} /> support@malmoa.app</a>
         </section>
       </div>
-    </main>
+    </div>
   )
 }

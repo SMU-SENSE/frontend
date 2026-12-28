@@ -1,6 +1,6 @@
 // Only public, account-independent assets may be stored offline.
 // Never cache authenticated pages: the same browser may later be used by another guardian.
-const CACHE = 'malmoa-guardian-mplus-v2'
+const CACHE = 'malmoa-guardian-v3'
 const SHELL = ['/welcome', '/malmoa-guardian.svg']
 
 self.addEventListener('install', (event) => {

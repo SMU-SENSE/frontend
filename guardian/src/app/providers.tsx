@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { GlobalErrorBoundary } from '../components/GlobalErrorBoundary'
+import { NetworkStatusBanner } from '../components/ui/NetworkStatusBanner'
 import { ToastProvider } from '../components/ui/ToastProvider'
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -27,7 +28,10 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <GlobalErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          <NetworkStatusBanner />
+          {children}
+        </ToastProvider>
       </QueryClientProvider>
     </GlobalErrorBoundary>
   )

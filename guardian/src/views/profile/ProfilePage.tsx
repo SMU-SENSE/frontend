@@ -24,7 +24,7 @@ export default function ProfilePage() {
     <div className="page page--narrow">
       <PageHeader
         title="내 프로필"
-        description="현재 로그인된 보호자 계정 정보를 Spring 백엔드에서 확인합니다."
+        description="현재 로그인된 말모아 보호자 계정 정보를 서버에서 확인합니다."
       />
 
       <Card className="profile-summary">
@@ -35,7 +35,7 @@ export default function ProfilePage() {
         )}
         <div>
           <h2>{displayName}</h2>
-          <p>Google 계정과 연결된 말모아 보호자 계정입니다.</p>
+          <p>소셜 로그인과 연결된 말모아 보호자 계정입니다.</p>
         </div>
       </Card>
 
@@ -45,12 +45,12 @@ export default function ProfilePage() {
             <div>
               <Mail size={18} />
               <span>이메일</span>
-              <strong>{account.email}</strong>
+              <strong>{account.email || '이메일 정보 미제공'}</strong>
             </div>
             <div>
               <UserRound size={18} />
               <span>이름</span>
-              <strong>{account.name || 'Google 계정 이름 미제공'}</strong>
+              <strong>{account.name || '계정 이름 미제공'}</strong>
             </div>
             <div>
               <ShieldCheck size={18} />
