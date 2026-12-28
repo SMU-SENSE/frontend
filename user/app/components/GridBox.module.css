@@ -1,0 +1,193 @@
+/* ───────────── 격자 영역 ───────────── */
+
+.wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+/*
+ * --cols 는 GridBox에서 주입 (보호자 설정: 2 / 3 / 4)
+ * 열 개수만 정하고, 카드가 많으면 아래로 스크롤됨
+ */
+.grid {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  grid-auto-rows: min-content;
+  align-content: start;
+  gap: clamp(10px, 1.2vw, 20px);
+  width: 100%;
+  padding: clamp(12px, 1.6vw, 24px);
+  box-sizing: border-box;
+  overflow-y: auto; /* 페이지를 넘기지 않고 여기서 스크롤 */
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ───────────── 카드 한 장 ─────────────
+ * --card-color : 카테고리 색 (GridBox에서 넣어줌)
+ * 그 색을 배경으로 그대로 쓰고, 테두리는 조금 진하게.
+ * 고르면 색이 더 진해짐.
+ * ------------------------------------ */
+
+.card {
+  --base: var(--card-color, #edf8fd);
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 1vw, 14px);
+  width: 100%;
+  /* 세로로 살짝 긴 직사각형 */
+  aspect-ratio: 1 / 1.15;
+  min-width: 0;
+  padding: clamp(10px, 1.2vw, 18px);
+  border: 2px solid color-mix(in srgb, var(--base) 78%, #94a3b8);
+  border-radius: 20px;
+  background-color: var(--base);
+  color: #2b3a63;
+  cursor: pointer;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: background-color 0.12s ease, border-color 0.12s ease,
+    transform 0.1s ease;
+}
+
+.card:hover:not(.selected):not(:disabled) {
+  background-color: color-mix(in srgb, var(--base) 88%, #94a3b8);
+}
+
+.card:active {
+  transform: scale(0.97);
+}
+
+.card:focus-visible {
+  outline: 3px solid #149e69;
+  outline-offset: 2px;
+}
+
+/* 고른 카드 — 같은 색을 진하게.
+ * 진한 색은 GridBox 가 미리 계산해서 --card-active 로 넘겨줌.
+ */
+.selected {
+  background-color: var(--card-active, var(--base));
+  border-color: var(--card-active-border, var(--card-active, var(--base)));
+}
+
+/* 진한 배경 위에서도 그림 자리가 잘 보이게 */
+.selected .imgBox {
+  background-color: rgba(255, 255, 255, 0.7);
+}
+
+.card:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* 가운데 그림 자리 */
+.imgBox {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  width: auto;
+  max-width: 78%;
+  aspect-ratio: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background-color: #e6e8ec;
+  color: #b3b8c2;
+  font-size: clamp(18px, 1.8vw, 28px);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.imgBox img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 카드 글자 */
+.cardText {
+  flex: 0 0 auto;
+  width: 100%;
+  font-size: clamp(0.85rem, 1.4vw, 1.35rem);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  letter-spacing: -0.01em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* ───────────── 안내 배너 ───────────── */
+
+.notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 24px;
+  border-radius: 12px;
+  background-color: #f6c945;
+  color: #4a3a05;
+  font-size: clamp(14px, 1.2vw, 18px);
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+}
+
+.empty {
+  margin: auto;
+  padding: 24px;
+  color: #6b7280;
+  font-size: 16px;
+  text-align: center;
+}
+
+/* ───────────── 화면 아래 자주 쓰는 말 버튼 ───────────── */
+
+.bottom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 236px;
+  height: 56px;
+  padding: 16px 32px;
+  border: none;
+  border-radius: 16px;
+  background-color: #f0f0f4;
+  color: #2b3a63;
+  font-size: 24px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.bottom:hover {
+  background-color: #e4e4ec;
+}
+
+.bottom:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .bottom {
+    transition: none;
+  }
+}
