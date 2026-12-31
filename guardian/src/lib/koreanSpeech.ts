@@ -63,33 +63,51 @@ function chooseVoice(
  * Chromium/SAPI reusing the previous utterance settings when voice/rate changes
  * are previewed repeatedly.
  */
-export function speakKorean(text: string, voiceType: BackendVoiceType, speechRate: number): boolean {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false
+export function stopKorean() {
+  ++speechGeneration
+  if (typeof window !== 'undefined') window.speechSynthesis?.cancel()
+}
 
+export function speakKorean(
+  text: string, voiceType: BackendVoiceType, speechRate: number,
+  volume = 1, onFinish?: (success: boolean) => void,
+): boolean {
+  if (typeof window === 'undefined' || !window.speechSynthesis ||
+      typeof SpeechSynthesisUtterance === 'undefined' || !text.trim()) return false
   const synthesis = window.speechSynthesis
-  const profile = PROFILES[voiceType] ?? PROFILES.CHILD_MALE
-  const configuredRate = clampRate(speechRate)
-  const utterance = new SpeechSynthesisUtterance(text)
-
-  utterance.lang = 'ko-KR'
-  // Keep the user-selected speed as the primary factor. The small profile
-  // scale only helps distinguish child/adult timbre when one base voice exists.
-  utterance.rate = Math.max(0.6, Math.min(1.5, configuredRate * profile.rateScale))
-  utterance.pitch = profile.pitch
-
-  const selectedVoice = chooseVoice(koreanVoices(synthesis), profile)
-  if (selectedVoice) utterance.voice = selectedVoice
-
   const generation = ++speechGeneration
-  synthesis.cancel()
-
-  // Some Chromium + Windows SAPI combinations need a short turn after cancel()
-  // before changed rate/pitch/voice values are honored reliably.
-  window.setTimeout(() => {
+  const finish = (success: boolean) => {
     if (generation !== speechGeneration) return
-    synthesis.resume()
-    synthesis.speak(utterance)
-  }, 40)
+    ++speechGeneration
+    onFinish?.(success)
+  }
 
-  return true
+  try {
+    synthesis.cancel()
+    const profile = PROFILES[voiceType] ?? PROFILES.CHILD_MALE
+    const utterance = new SpeechSynthesisUtterance(text.trim())
+    utterance.lang = 'ko-KR'
+    utterance.rate = clampRate(speechRate) * profile.rateScale
+    utterance.pitch = profile.pitch
+    utterance.volume = Number.isFinite(volume) ? Math.max(0.1, Math.min(1, volume)) : 1
+    const voices = koreanVoices(synthesis)
+    const local = voices.filter(voice => voice.localService)
+    const selected = chooseVoice(local.length ? local : voices, profile)
+    if (selected) utterance.voice = selected
+    utterance.onend = () => finish(true)
+    utterance.onerror = () => finish(false)
+    // Let Chromium release the previous utterance. Stop also cancels pending starts.
+    window.setTimeout(() => {
+      if (generation !== speechGeneration) return
+      try {
+        synthesis.resume()
+        synthesis.speak(utterance)
+      } catch {
+        finish(false)
+      }
+    }, 40)
+    return true
+  } catch {
+    return false
+  }
 }

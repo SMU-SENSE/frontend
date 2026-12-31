@@ -251,8 +251,9 @@ export async function mockRequest<T>(path: string, options: MockOptions = {}): P
     const user = db.aacUsers.find((item) => item.id === Number(voiceMatch[1]))
     if (!user) fail(404, 'AAC 사용자를 찾을 수 없습니다.')
     user.voiceType = String(body.voiceType ?? user.voiceType ?? 'CHILD_MALE') as BackendVoiceType
+    user.speechVolume = Number(body.speechVolume ?? user.speechVolume ?? 1)
     user.speechRate = Number(body.speechRate ?? user.speechRate ?? 1)
-    user.setupStep = 'VOICE_COMPLETED'
+    if (user.setupStep !== 'CONFIRMED') user.setupStep = 'VOICE_COMPLETED'
     user.updatedAt = now()
     writeDb(db)
     return ok(user) as T
@@ -274,6 +275,7 @@ export async function mockRequest<T>(path: string, options: MockOptions = {}): P
       gridSize: user.gridSize,
       voiceType: user.voiceType ?? 'CHILD_MALE',
       speechRate: user.speechRate ?? 1,
+      speechVolume: user.speechVolume ?? 1,
       setupStep: user.setupStep,
     }
     return ok(summary) as T
@@ -298,6 +300,7 @@ export async function mockRequest<T>(path: string, options: MockOptions = {}): P
       gridSize: user.gridSize,
       voiceType: user.voiceType ?? 'CHILD_MALE',
       speechRate: user.speechRate ?? 1,
+      speechVolume: user.speechVolume ?? 1,
       setupStep: user.setupStep,
     }
     return ok(summary) as T

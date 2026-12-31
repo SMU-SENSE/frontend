@@ -21,7 +21,7 @@ import { ErrorState, PageLoader } from '../../components/ui/AsyncState'
 import { GuardianUserRequired } from '../../components/guardian/GuardianUserRequired'
 import { useToast } from '../../components/ui/ToastProvider'
 import type { BackendVoiceType } from '../../types/models'
-import { speakKorean } from '../../lib/koreanSpeech'
+import { speakKorean, stopKorean } from '../../lib/koreanSpeech'
 import { GuardianLiveMap } from '../../components/location/GuardianLiveMap'
 import { HeartRateTimeline } from '../../components/reports/HeartRateTimeline'
 
@@ -387,19 +387,22 @@ export function VoiceSettingsPage() {
   const user = users.data?.find((item) => item.active) ?? users.data?.[0] ?? null
   const [rate, setRate] = useState(1)
   const [voiceType, setVoiceType] = useState<BackendVoiceType>('CHILD_MALE')
+  const [volume, setVolume] = useState(1)
+  useEffect(() => stopKorean, [])
   const lastSent = useRef('')
 
   useEffect(() => {
     if (!user) return
     setRate(user.speechRate ?? 1)
+    setVolume(user.speechVolume ?? 1)
     setVoiceType(user.voiceType ?? 'CHILD_MALE')
-  }, [user?.id, user?.speechRate, user?.voiceType])
+  }, [user?.id, user?.speechRate, user?.speechVolume, user?.voiceType])
   useEffect(() => { lastSent.current = '' }, [user?.id])
 
   const mutation = useMutation({
-    mutationFn: ({ voiceType, speechRate }: { voiceType: BackendVoiceType; speechRate: number }) => {
+    mutationFn: ({ voiceType, speechRate, speechVolume }: { voiceType: BackendVoiceType; speechRate: number; speechVolume: number }) => {
       if (!user) throw new Error('연결된 사용자가 없습니다.')
-      return aacUserApi.updateVoice(user.id, voiceType, speechRate)
+      return aacUserApi.updateVoice(user.id, voiceType, speechRate, speechVolume)
     },
     onSuccess: (updated) => {
       queryClient.setQueryData(['aac-users'], (current: typeof users.data) =>
@@ -410,6 +413,9 @@ export function VoiceSettingsPage() {
     },
     onError: (error) => {
       lastSent.current = ''
+      setVolume(user?.speechVolume ?? 1)
+      setRate(user?.speechRate ?? 1)
+      setVoiceType(user?.voiceType ?? 'CHILD_MALE')
       showToast(error.message, 'error')
     },
   })
@@ -421,12 +427,12 @@ export function VoiceSettingsPage() {
     { value: 'ADULT_MALE', label: '성인 남성' },
   ]
 
-  function saveVoice(nextVoice: BackendVoiceType, nextRate: number) {
+  function saveVoice(nextVoice: BackendVoiceType, nextRate: number, nextVolume = volume) {
     if (!user || mutation.isPending) return
-    const key = `${nextVoice}:${nextRate}`
+    const key = `${nextVoice}:${nextRate}:${nextVolume}`
     if (key === lastSent.current) return
     lastSent.current = key
-    mutation.mutate({ voiceType: nextVoice, speechRate: nextRate })
+    mutation.mutate({ voiceType: nextVoice, speechRate: nextRate, speechVolume: nextVolume })
   }
 
   function saveRate(next: number) {
@@ -435,8 +441,16 @@ export function VoiceSettingsPage() {
     saveVoice(voiceType, clamped)
   }
 
+  function saveVolume(percent: number) {
+    const next = Math.min(100, Math.max(10, percent)) / 100
+    setVolume(next)
+    saveVoice(voiceType, rate, next)
+  }
+
   function preview() {
-    if (!speakKorean('안녕하세요! 말모아입니다.', voiceType, rate)) {
+    if (!speakKorean('안녕하세요! 말모아입니다.', voiceType, rate, volume, success => {
+      if (!success) showToast('한국어 음성을 재생하지 못했어요. 기기의 음성 설정을 확인해 주세요.', 'error')
+    })) {
       showToast('이 기기에서는 음성 미리듣기를 지원하지 않습니다.', 'error')
     }
   }
@@ -477,7 +491,20 @@ export function VoiceSettingsPage() {
         <button type="button" aria-label="음성 속도 빠르게" disabled={mutation.isPending} onClick={() => saveRate(rate + 0.1)}>＋</button><span aria-hidden="true">🐰</span>
       </div>
       <div className="gp-speed-scale"><span>0.7×</span><span>1.3×</span></div>
-      <button type="button" className="gp-preview" onClick={preview}><span><Play size={20} fill="currentColor" /></span><div><strong>미리듣기</strong><small>{currentLabel} · {rate.toFixed(1)}×</small></div></button>
+      <div className="gp-speed-title"><strong>음성 크기</strong><b>{Math.round(volume * 100)}%</b></div>
+      <div className="gp-speed-control">
+        <span aria-hidden="true">10%</span>
+        <button type="button" aria-label="음량 줄이기" disabled={mutation.isPending || volume <= 0.1} onClick={() => saveVolume(Math.round(volume * 100) - 10)}>−</button>
+        <input type="range" aria-label="음성 크기" min="10" max="100" step="10" value={Math.round(volume * 100)} disabled={mutation.isPending}
+          aria-valuetext={Math.round(volume * 100) + '%'}
+          onChange={event => setVolume(Number(event.currentTarget.value) / 100)}
+          onPointerUp={event => saveVolume(Number(event.currentTarget.value))}
+          onKeyUp={event => saveVolume(Number(event.currentTarget.value))}
+          onBlur={event => saveVolume(Number(event.currentTarget.value))} />
+        <button type="button" aria-label="음량 키우기" disabled={mutation.isPending || volume >= 1} onClick={() => saveVolume(Math.round(volume * 100) + 10)}>＋</button>
+        <span aria-hidden="true">100%</span>
+      </div>
+      <button type="button" className="gp-preview" onClick={preview}><span><Play size={20} fill="currentColor" /></span><div><strong>미리듣기</strong><small>{currentLabel} · {rate.toFixed(1)}× · {Math.round(volume * 100)}%</small></div></button>
     </div>
   )
 }

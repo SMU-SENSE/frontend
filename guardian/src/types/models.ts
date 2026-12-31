@@ -59,6 +59,7 @@ export interface AacUserResponse {
   notes: string | null
   profileImageUrl: string | null
   voiceType: BackendVoiceType | null
+  speechVolume?: number
   speechRate: number | null
   setupStep: AacUserSetupStep
   sentenceLevel?: 1 | 2 | 3 | 4
@@ -80,6 +81,7 @@ export interface OnboardingSummaryResponse {
   gridSize: BackendGridSize
   voiceType: BackendVoiceType
   speechRate: number
+  speechVolume?: number
   setupStep: AacUserSetupStep
 }
 

@@ -210,7 +210,7 @@ export default function SentencesPage() {
 
   const speak = (content: string) => {
     if (!activeUser) return
-    if (!speakKorean(content, activeUser.voiceType ?? 'CHILD_MALE', activeUser.speechRate ?? 1)) {
+    if (!speakKorean(content, activeUser.voiceType ?? 'CHILD_MALE', activeUser.speechRate ?? 1, activeUser.speechVolume ?? 1)) {
       showToast('이 기기에서는 음성 출력을 지원하지 않습니다.', 'error')
     }
   }

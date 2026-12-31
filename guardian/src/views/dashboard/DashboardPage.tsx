@@ -30,7 +30,9 @@ import { ErrorState, PageLoader } from '../../components/ui/AsyncState'
 import { NotificationBell } from '../../components/notifications/NotificationBell'
 import { useToast } from '../../components/ui/ToastProvider'
 import { subscribeGuardianEvents } from '../../lib/guardianEventStream'
-import { speakKorean } from '../../lib/koreanSpeech'
+import { AacSymbol } from '../../components/AacSymbol'
+import { MAX_COMPOSED_WORDS, symbolColor } from '../../lib/witalk'
+import { speakKorean, stopKorean } from '../../lib/koreanSpeech'
 import type { Sentence } from '../../types/models'
 
 type CardCustomization = { text?: string; imageUrl?: string }
@@ -242,7 +244,13 @@ export default function DashboardPage() {
   })
   const updateMutation = useMutation({
     mutationFn: ({ id, input }: { id: LiveId; input: { content?: string; imageUrl?: string | null } }) =>
-      guardianLiveApi.updateCard(activeUser!.id, id, { text: input.content, ttsText: input.content, imageUrl: input.imageUrl }),
+      guardianLiveApi.updateCard(activeUser!.id, id, {
+        text: input.content,
+        // A photo-only edit must not replace a full spoken sentence with a short card label.
+        ttsText: board.data?.cards.find(card => String(card.id) === String(id))?.text === input.content
+          ? undefined : input.content,
+        imageUrl: input.imageUrl,
+      }),
     onSuccess: (_result, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['guardian-board', activeUser?.id] })
       void queryClient.invalidateQueries({ queryKey: ['care-device-versions', activeUser?.id] })
@@ -302,6 +310,14 @@ export default function DashboardPage() {
       router.replace('/onboarding/profile')
     }
   }, [activeUser, aacUsers.isFetching, error, isLoading, router])
+  const [playing, setPlaying] = useState(false)
+  const [lastPhrase, setLastPhrase] = useState('')
+  useEffect(() => {
+    setLastPhrase('')
+    setPlaying(false)
+    return stopKorean
+  }, [activeUser?.id])
+
   if (isLoading) return <PageLoader label="AAC 판을 불러오는 중입니다." />
   if (error) return <ErrorState message={error.message} onRetry={() => { aacUsers.refetch(); board.refetch() }} />
   if (!activeUser) return <PageLoader label="사용자 등록 화면으로 이동하는 중입니다." />
@@ -373,8 +389,8 @@ export default function DashboardPage() {
   function togglePhrase(id: string) {
     setPhraseIds((current) => {
       if (current.includes(id)) return current.filter((item) => item !== id)
-      if (current.length >= 8) {
-        showToast('상징은 최대 8개까지 선택할 수 있어요.', 'error')
+      if (current.length >= MAX_COMPOSED_WORDS) {
+        showToast(`상징은 최대 ${MAX_COMPOSED_WORDS}개까지 선택할 수 있어요.`, 'error')
         return current
       }
       return [...current, id]
@@ -384,16 +400,25 @@ export default function DashboardPage() {
 
   function speakText(text: string) {
     if (!text.trim()) return
-    if (!('speechSynthesis' in window)) {
+    const ok = speakKorean(text, activeUser?.voiceType ?? 'CHILD_MALE', activeUser?.speechRate ?? 1,
+      activeUser?.speechVolume ?? 1, success => {
+        setPlaying(false)
+        if (!success) showToast('한국어 음성을 재생하지 못했어요.', 'error')
+      })
+    setPlaying(ok)
+    setLastPhrase(text)
+    if (!ok) {
       showToast('이 기기에서는 음성 출력을 지원하지 않습니다.', 'error')
       return
     }
-    speakKorean(text, activeUser?.voiceType ?? 'CHILD_MALE', activeUser?.speechRate ?? 1)
   }
 
   function speakPhrase() {
     if (!phraseItems.length) return showToast('먼저 상징을 선택해 주세요.', 'error')
-    speakText(phraseItems.map((item) => item.content).join(' '))
+    const phrases = phraseItems.map(item =>
+      board.data?.cards.find(card => String(card.id) === item.id)?.ttsText?.trim() || item.content,
+    )
+    speakText(phrases.join(' '))
   }
 
   return (
@@ -437,7 +462,6 @@ export default function DashboardPage() {
               const displayImage = sentence.imageUrl || ''
               const categoryIndex = categoryItems.findIndex((category) => category.id === sentence.categoryId)
               const category = categoryItems[categoryIndex]
-              const symbolIcon = category ? (category.icon || categoryIcons[category.id] || DEFAULT_CATEGORY_ICONS[category.name] || CARD_EMOJI[categoryIndex % CARD_EMOJI.length]) : '💬'
               return (
                 <div
                   key={sentence.id}
@@ -447,7 +471,7 @@ export default function DashboardPage() {
                   aria-pressed={editMode ? selected : phraseIds.includes(sentence.id)}
                   className="gp-symbol"
                   draggable={editMode && !reorderMutation.isPending}
-                  style={{ '--card-color': category?.color || CARD_COLORS[index % CARD_COLORS.length], outline: selected ? '3px solid #149E69' : undefined } as React.CSSProperties}
+                  style={{ '--card-color': category?.color || symbolColor(category?.name) || CARD_COLORS[index % CARD_COLORS.length], outline: selected ? '3px solid #149E69' : undefined } as React.CSSProperties}
                   onClick={() => {
                     if (pressTriggered.current) {
                       pressTriggered.current = false
@@ -492,7 +516,7 @@ export default function DashboardPage() {
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => { event.stopPropagation(); favoriteMutation.mutate({ id: sentence.id, favorite: !sentence.favorite }) }}
                   >{sentence.favorite ? '★' : '☆'}</button>
-                  {displayImage ? <img src={displayImage.startsWith('/api/') ? `${apiConfig.baseUrl}${displayImage}` : displayImage} alt="" className="gp-symbol__visual" style={{ objectFit: 'cover' }} /> : <span className="gp-symbol__visual">{symbolIcon}</span>}
+                  {displayImage ? <img src={displayImage.startsWith('/api/') ? `${apiConfig.baseUrl}${displayImage}` : displayImage} alt="" className="gp-symbol__visual" style={{ objectFit: 'cover' }} /> : <span className="gp-symbol__visual"><AacSymbol label={displayText} /></span>}
                   <strong>{displayText}</strong>
                 </div>
               )
@@ -508,7 +532,7 @@ export default function DashboardPage() {
               <div className="gp-composer__chips">
                 {phraseItems.map((item) => (
                   <button type="button" key={item.id} onClick={() => togglePhrase(item.id)}>
-                    <span>{item.imageUrl ? <img src={item.imageUrl.startsWith('/api/') ? `${apiConfig.baseUrl}${item.imageUrl}` : item.imageUrl} alt="" /> : '✦'}</span>
+                    <span>{item.imageUrl ? <img src={item.imageUrl.startsWith('/api/') ? `${apiConfig.baseUrl}${item.imageUrl}` : item.imageUrl} alt="" /> : <AacSymbol label={item.content} size={32} />}</span>
                     <strong>{item.content}</strong>
                   </button>
                 ))}
@@ -518,7 +542,10 @@ export default function DashboardPage() {
           <div className="gp-composer__actions">
             <button type="button" className="is-reset" onClick={() => setPhraseIds([])}><RotateCcw size={18} />초기화</button>
             <button type="button" className="is-ai" onClick={() => showToast(phraseItems.length ? 'AI 문장 변환은 아직 연결되지 않았어요.' : '먼저 상징을 선택해 주세요.', 'error')}><WandSparkles size={18} />AI 변환</button>
-            <button type="button" className="is-speak" onClick={speakPhrase}><Volume2 size={18} />말하기</button>
+            <button type="button" className="is-speak" disabled={!lastPhrase || playing} onClick={() => speakText(lastPhrase)}>다시 듣기</button>
+            <button type="button" className="is-speak" aria-label={playing ? '정지' : '말하기'} disabled={!playing && !phraseItems.length} onClick={playing ? () => { stopKorean(); setPlaying(false) } : speakPhrase}>
+              {playing ? '■ 정지' : <><Volume2 size={18} />말하기</>}
+            </button>
           </div>
         </aside>
       </div>

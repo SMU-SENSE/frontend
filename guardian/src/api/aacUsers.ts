@@ -23,10 +23,10 @@ export const aacUserApi = {
       body: { gridSize },
     }),
 
-  updateVoice: (userId: number, voiceType: BackendVoiceType, speechRate: number) =>
+  updateVoice: (userId: number, voiceType: BackendVoiceType, speechRate: number, speechVolume?: number) =>
     apiRequest<AacUserResponse>(`/api/v1/me/aac-users/${userId}/voice-settings`, {
       method: 'PATCH',
-      body: { voiceType, speechRate },
+      body: { voiceType, speechRate, speechVolume },
     }),
 
   getOnboardingSummary: (userId: number) =>

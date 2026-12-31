@@ -324,8 +324,9 @@ export default function SettingsPage() {
         <Link href="/settings/categories"><span>🗂️</span><div><strong>카테고리 편집</strong><small>아이콘·색상·순서 관리</small></div><ChevronRight size={22} /></Link>
         <Link href="/settings/location"><span>📍</span><div><strong>장소 관리</strong><small>GPS·안심존·시간 조건</small></div><ChevronRight size={22} /></Link>
         <Link href="/connect"><span>🔗</span><div><strong>사용자 기기 연결</strong><small>QR·초대 코드·연결 기기 관리</small></div><ChevronRight size={22} /></Link>
-        <Link href="/settings/voice"><span>🔊</span><div><strong>TTS 상세 설정</strong><small>음성 종류·속도·미리듣기</small></div><ChevronRight size={22} /></Link>
+        <Link href="/settings/voice"><span>🔊</span><div><strong>TTS 상세 설정</strong><small>음성 종류·속도·크기·미리듣기</small></div><ChevronRight size={22} /></Link>
       </nav>
+      <small><a href="/witalk-source.txt" target="_blank" rel="noreferrer">그림상징 출처: 국립특수교육원 위톡 · 공공누리 제1유형</a></small>
 
       <button type="button" className="gp-help" aria-label="도움말" onClick={() => window.alert('말모아 보호자\n설정 · 카드 편집 · 사용자 연결 및 리포트 기능을 제공합니다.')}>?</button>
       {routineModalOpen ? <RoutineModal saving={createRoutineMutation.isPending} onClose={() => { if (!createRoutineMutation.isPending) setRoutineModalOpen(false) }} onSave={(routine) => createRoutineMutation.mutate(routine)} /> : null}

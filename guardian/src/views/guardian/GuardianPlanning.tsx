@@ -1,4 +1,6 @@
 'use client'
+import { AacSymbol } from '../../components/AacSymbol'
+import { symbolColor } from '../../lib/witalk'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiRequest, apiConfig } from '../../api/client'
@@ -72,7 +74,7 @@ export function GuardianBoardPreview({board}:{board?:LiveBoard}){
  const colors=['#F4C8A8','#A9DDBB','#B9D2F3','#E3C4EF','#F6D991','#BFD5C8','#F2B8BE']
  return <section className={styles.panel}><div className={styles.panelHead}><div><span className={styles.eyebrow}>BOARD PREVIEW</span><h2>사용자 화면 미리보기</h2><p>현재 서버에 저장된 카드와 격자 설정을 읽기 전용으로 미리 확인해요. 실제 앱 디자인 및 동기화 완료 여부와는 다를 수 있어요.</p></div></div>
  {!board?<p className={styles.empty}>AAC 판을 불러오는 중이거나 조회할 수 없어요.</p>:<><div className={styles.previewPills} role="tablist" aria-label="미리보기 카테고리 선택"><button type="button" role="tab" aria-selected={category==='all'} className={category==='all'?styles.previewPillActive:''} onClick={()=>{setCategory('all');setPage(0)}}>전체</button>{board.categories.map(c=><button key={c.id} type="button" role="tab" aria-selected={category===String(c.id)} className={category===String(c.id)?styles.previewPillActive:''} onClick={()=>{setCategory(String(c.id));setPage(0)}}>{c.icon?`${c.icon} `:''}{c.name}</button>)}</div><div className={styles.calendarNav}><small>{cols}×{cols} 격자</small><small>서버 버전 v{board.version}</small></div>
- <div className={styles.previewGrid} style={{gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`}}>{cards.slice(current*cols*cols,(current+1)*cols*cols).map((card,i)=>{const cat=board.categories.find(c=>String(c.id)===String(card.categoryId));return <div key={card.id} style={{borderColor:cat?.color||colors[i%colors.length]}}>{card.imageUrl?<img src={card.imageUrl} alt="" loading="lazy"/>:<span aria-hidden="true">{cat?.icon||'💬'}</span>}<strong>{card.text}</strong></div>})}</div>
+ <div className={styles.previewGrid} style={{gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`}}>{cards.slice(current*cols*cols,(current+1)*cols*cols).map((card,i)=>{const cat=board.categories.find(c=>String(c.id)===String(card.categoryId));return <div key={card.id} style={{borderColor:cat?.color||symbolColor(cat?.name)||colors[i%colors.length]}}>{card.imageUrl?<img src={card.imageUrl} alt="" loading="lazy"/>:<AacSymbol label={card.text} size={46}/>}<strong>{card.text}</strong></div>})}</div>
  {!cards.length?<p className={styles.empty}>이 카테고리에 카드가 없어요.</p>:null}<div className={styles.calendarNav}><button type="button" disabled={current===0} onClick={()=>setPage(current-1)}>이전</button><small>{current+1} / {pages}</small><button type="button" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>다음</button></div></>}
  </section>
 }

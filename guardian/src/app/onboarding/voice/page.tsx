@@ -1,5 +1,6 @@
 'use client'
 
+import { speakKorean, stopKorean } from '../../../lib/koreanSpeech'
 import { Play } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -69,16 +70,13 @@ export default function VoiceOnboardingPage() {
     const draft = loadOnboardingDraft()
     setVoiceType(draft.voiceType ?? 'male-child')
     setRate(draft.speechRate ?? 1)
+    return stopKorean
   }, [])
 
   const preview = () => {
-    if (!('speechSynthesis' in window)) return
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance('안녕하세요. 말모아입니다.')
-    utterance.lang = 'ko-KR'
-    utterance.rate = rate
-    utterance.pitch = voiceType === 'female-child' ? 1.2 : 1
-    window.speechSynthesis.speak(utterance)
+    if (!speakKorean('안녕하세요. 말모아입니다.', toBackendVoice[voiceType], rate)) {
+      showToast('이 기기에서는 음성 미리듣기를 지원하지 않아요.', 'error')
+    }
   }
 
   const saveAndContinue = async (nextVoiceType: VoiceType, nextRate: number) => {
