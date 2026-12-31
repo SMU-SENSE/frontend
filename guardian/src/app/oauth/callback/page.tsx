@@ -1,5 +1,6 @@
 'use client'
 
+import { voiceFromBackend } from '../../../lib/voiceOptions'
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
@@ -12,19 +13,15 @@ import {
   clearOnboardingDraft,
   saveOnboardingDraft,
   type GridSize,
-  type VoiceType,
 } from '../../../lib/onboardingDraft'
 import { useAuthStore } from '../../../stores/authStore'
-import type { BackendGridSize, BackendVoiceType } from '../../../types/models'
+import type { BackendGridSize } from '../../../types/models'
 
 const gridFromBackend: Record<BackendGridSize, GridSize> = {
   GRID_2X2: '2x2',
   GRID_3X3: '3x3',
   GRID_4X4: '4x4',
 }
-
-const voiceFromBackend = (voiceType: BackendVoiceType | null): VoiceType =>
-  voiceType === 'CHILD_FEMALE' || voiceType === 'ADULT_FEMALE' ? 'female-child' : 'male-child'
 
 export default function OAuthCallbackPage() {
   const router = useRouter()
@@ -79,7 +76,8 @@ export default function OAuthCallbackPage() {
             emergencyPhone: pending.emergencyContact,
             notes: pending.notes ?? '',
             gridSize: gridFromBackend[pending.gridSize],
-            voiceType: voiceFromBackend(pending.voiceType),
+            voiceType: voiceFromBackend(pending.voiceType).id,
+            speechVolume: pending.speechVolume ?? 1,
             speechRate: pending.speechRate ?? 1,
           })
 

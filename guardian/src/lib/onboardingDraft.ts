@@ -1,7 +1,7 @@
 import type { RelationshipType } from '../types/models'
 
 export type GridSize = '2x2' | '3x3' | '4x4'
-export type VoiceType = 'male-child' | 'female-child'
+export type VoiceType = 'male-child' | 'female-child' | 'female-adult' | 'male-adult'
 
 export interface GuardianOnboardingDraft {
   guardianName?: string
@@ -18,6 +18,7 @@ export interface GuardianOnboardingDraft {
   gridSize?: GridSize
   voiceType?: VoiceType
   speechRate?: number
+  speechVolume?: number
 }
 
 const DRAFT_KEY = 'malmoa-guardian-onboarding-draft'

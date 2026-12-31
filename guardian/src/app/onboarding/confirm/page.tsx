@@ -1,6 +1,7 @@
 'use client'
 
 /* eslint-disable @next/next/no-img-element */
+import { voiceForDraft, voiceFromBackend } from '../../../lib/voiceOptions'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { aacUserApi } from '../../../api/aacUsers'
@@ -101,20 +102,15 @@ export default function ConfirmOnboardingPage() {
     : draft.relation ?? '-'
   const gridKey = summary?.gridSize ?? draft.gridSize ?? '3x3'
   const grid = gridLabel[gridKey] ?? '보통 (3×3)'
-  const voice = summary
-    ? summary.voiceType === 'CHILD_FEMALE'
-      ? '여성 아동'
-      : '남성 아동'
-    : draft.voiceType === 'female-child'
-      ? '여성 아동'
-      : '남성 아동'
+  const voice = (summary?.voiceType ? voiceFromBackend(summary.voiceType) : voiceForDraft(draft.voiceType)).label
+  const volume = Math.round((summary?.speechVolume ?? draft.speechVolume ?? 1) * 100)
   const rate = summary?.speechRate ?? draft.speechRate ?? 1
   const initial = name.trim().slice(0, 1) || '사'
   const profileImage = summary?.profileImageUrl || draft.profileImageDataUrl || ''
 
   const rows = [
     { label: '이름', value: name, href: '/users/new' },
-    { label: '목소리', value: `${voice} · ${rate.toFixed(1)}×`, href: '/users/setup/voice' },
+    { label: '목소리', value: `${voice} · ${rate.toFixed(1)}× · ${volume}%`, href: '/users/setup/voice' },
     { label: '화면 격자', value: grid, href: '/users/setup/grid' },
     { label: '나와의 관계', value: relation, href: '/users/new' },
   ]
