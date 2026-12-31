@@ -19,6 +19,8 @@ import {
   Languages,
   Shapes,
 } from 'lucide-react';
+import { CardPicture } from './AacSymbol';
+import { MAX_COMPOSED_WORDS, symbolColor } from '@/lib/witalk';
 import { tts } from '@/lib/tts';
 import { symbolService, SymbolCard } from '@/services/symbolService';
 import {
@@ -346,7 +348,7 @@ const getColor = (item: any, colorByKey: Record<string, string>): string => {
   const key = toCategoryKey(raw);
   if (colorByKey[key]) return colorByKey[key];
 
-  return FALLBACK_PALETTE[hashToIndex(key)];
+  return symbolColor(item?.categoryName) ?? FALLBACK_PALETTE[hashToIndex(key)];
 };
 
 /* ───────────── 색 계산 ─────────────
@@ -414,6 +416,7 @@ interface CardProps {
   color?: string;
   selected?: boolean;
   disabled?: boolean;
+  emergency?: boolean;
   onClick?: () => void;
 }
 
@@ -423,6 +426,7 @@ function Card({
   color,
   selected = false,
   disabled = false,
+  emergency = false,
   onClick,
 }: CardProps) {
   return (
@@ -430,7 +434,8 @@ function Card({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-pressed={selected}
+      aria-pressed={emergency ? undefined : selected}
+      aria-label={emergency ? text + ' 즉시 말하기' : text}
       className={`${styles.card} ${selected ? styles.selected : ''}`}
       style={
         color
@@ -445,9 +450,10 @@ function Card({
       }
     >
       <span className={styles.imgBox}>
-        {imageUrl ? <img src={imageUrl} alt="" /> : '×'}
+        <CardPicture label={text} src={imageUrl} />
       </span>
       <span className={styles.cardText}>{text}</span>
+      {emergency && <span className={styles.urgent}>바로 말하기</span>}
     </button>
   );
 }
@@ -496,7 +502,7 @@ export default function GridBox({
   onSelectWord,
   selectedWords,
   isSelectionFull,
-  maxSelectCount = 8,
+  maxSelectCount = MAX_COMPOSED_WORDS,
   gridSize: gridSizeProp,
 }: GridBoxProps) {
   // 주소로도 카테고리를 알아낼 수 있게 함 (/food → food)
@@ -535,8 +541,7 @@ export default function GridBox({
     const cached = toGridSize(window.localStorage.getItem(CACHE_KEY));
     if (cached) setGridSizeFromServer(cached);
 
-    // 목 모드면 서버를 안 부르고 캐시값/기본값 사용
-    if (isMock('gridSetting')) return;
+    if (isMock('gridSetting') && !shouldUseDeviceBoard()) return;
 
     try {
       let source: any;
@@ -552,6 +557,7 @@ export default function GridBox({
         );
         // axios { data } → 서버 { success, data } → 내용
         source = (res as any)?.data?.data ?? (res as any)?.data ?? {};
+        if (!hasDeviceToken()) tts.configure(source);
       }
 
       const next =
@@ -701,6 +707,8 @@ export default function GridBox({
             const wordText = getWordText(item);
             const color = getColor(item, colorByKey);
             const isSelected = pickedWords.includes(wordText);
+            const emergency = item.emergency === true || item.isEmergency === true;
+            const spoken = item.ttsText?.trim() || wordText;
 
             return (
               <Card
@@ -709,17 +717,24 @@ export default function GridBox({
                 imageUrl={getImageUrl(item)}
                 color={color}
                 selected={isSelected}
-                disabled={selectionFull && !isSelected}
-                // 글자만 보내지 않고 색과 그림까지 같이 보냄.
-                // 그래야 오른쪽 패널에서도 카테고리 색으로 보임.
-                onClick={() =>
+                emergency={emergency}
+                disabled={!emergency && selectionFull && !isSelected}
+                onClick={() => {
+                  // 긴급어는 세 칸이 모두 차도 기존 문장을 바꾸지 않고 바로 읽습니다.
+                  if (emergency) {
+                    if (tts.speak(spoken) && shouldUseDeviceBoard() && item.id) {
+                      void boardService.logCardUsage(item.id, spoken).catch(() => {});
+                    }
+                    return;
+                  }
                   handleSelect({
                     id: item.id ?? item.symbolId,
                     label: wordText,
+                    ttsText: spoken,
                     color,
                     imageUrl: getImageUrl(item),
-                  })
-                }
+                  });
+                }}
               />
             );
           })}

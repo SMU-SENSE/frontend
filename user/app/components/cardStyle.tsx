@@ -2,6 +2,7 @@
 
 'use client';
 
+import { tts } from '@/lib/tts';
 import { useState, useRef, useEffect } from 'react';
 
 interface cardStyleProps {
@@ -33,12 +34,7 @@ export default function SoundButton({
   }, []);
 
   const handleClick = () => {
-    if (variant !== 'home' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ko-KR';
-      window.speechSynthesis.speak(utterance);
-    }
+    if (variant !== 'home') tts.speak(text);
 
     setIsActive(true);
 

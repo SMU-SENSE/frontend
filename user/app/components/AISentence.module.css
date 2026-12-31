@@ -421,3 +421,24 @@
     animation-duration: 3s;
   }
 }
+
+.speechTools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #375365;
+}
+
+.speechTools button {
+  min-height: 44px;
+  border-radius: 12px;
+  padding: 8px 14px;
+  background: #e8f4fc;
+  font-weight: 700;
+  color: #174069;
+}
+
+.speechTools button:disabled { opacity: .55; }
+.speechTools a { font-size: 12px; text-decoration: underline; }

@@ -7,7 +7,10 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from 'react';
+import { CardPicture, SymbolCredit } from './AacSymbol';
+import { MAX_COMPOSED_WORDS } from '@/lib/witalk';
 import { tts } from '@/lib/tts';
 import { storage } from '@/lib/storage';
 import { apiClient } from '@/lib/apiClient';
@@ -16,8 +19,7 @@ import { isMock } from '@/lib/mockSwitch'; // API 별 목/실제 스위치
 import { boardService, hasDeviceToken } from '@/services/boardService';
 import styles from './AISentence.module.css';
 
-/* 상징은 최대 8개까지 고를 수 있음 */
-export const MAX_SELECT_WORDS = 8;
+export const MAX_SELECT_WORDS = MAX_COMPOSED_WORDS;
 
 /** 팝업에 보여줄 추천 문장 개수 */
 const SUGGESTION_COUNT = 3;
@@ -26,6 +28,7 @@ const SUGGESTION_COUNT = 3;
 export interface SelectedSymbol {
   id?: string | number;
   label: string;
+  ttsText?: string;
   imageUrl?: string;
   /** 카테고리 색. 카드 테두리에 쓰임 */
   color?: string;
@@ -214,7 +217,9 @@ export default function AISentence({
   const [isOpen, setIsOpen] = useState<boolean>(false); // 팝업 열림 여부
   const [suggestions, setSuggestions] = useState<string[]>([]); // 추천 문장 3개
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const { speaking: isSpeaking, canReplay, failed } = useSyncExternalStore(
+    tts.subscribe, tts.snapshot, tts.serverSnapshot
+  );
 
   // 문자열이든 객체든 { label } 모양으로 통일
   const symbols = useMemo<SelectedSymbol[]>(() => {
@@ -241,7 +246,7 @@ export default function AISentence({
   // 화면 벗어날 때 음성 정리
   useEffect(() => {
     return () => {
-      tts.stop();
+      tts.reset();
     };
   }, []);
 
@@ -346,31 +351,24 @@ export default function AISentence({
 
   const handleStop = (): void => {
     tts.stop();
-    setIsSpeaking(false);
   };
 
   /** 팝업 안에서 문장 하나를 읽어줌 */
   const handleSpeakSentence = (text: string): void => {
     if (!text) return;
 
-    tts.stop();
-    tts.speak(text);
-    void sendUsageLog(text);
+    if (tts.speak(text)) void sendUsageLog(text);
   };
 
   /** 아래쪽 '말하기' 버튼 — 고른 단어를 그대로 읽음 */
   const handleSpeakWords = (): void => {
-    const text = labels.join(' ');
-    if (!text) return;
-
+    const text = symbols.map(item => item.ttsText?.trim() || item.label).join(' ');
     if (isSpeaking) {
       handleStop();
       return;
     }
 
-    setIsSpeaking(true);
-    tts.speak(text);
-    void sendUsageLog(text);
+    if (text && tts.speak(text)) void sendUsageLog(text);
   };
 
   const handleReset = (): void => {
@@ -411,9 +409,7 @@ export default function AISentence({
                   aria-label={`${symbol.label} 빼기`}
                 >
                   <span className={styles.thumb}>
-                    {symbol.imageUrl ? (
-                      <img src={symbol.imageUrl} alt="" />
-                    ) : null}
+                    <CardPicture label={symbol.label} src={symbol.imageUrl} />
                   </span>
                   <span className={styles.cardLabel}>{symbol.label}</span>
                 </button>
@@ -462,7 +458,7 @@ export default function AISentence({
         <button
           type="button"
           onClick={handleSpeakWords}
-          disabled={!hasWords}
+          disabled={!hasWords && !isSpeaking}
           className={`${styles.action} ${styles.actionSpeak}`}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
@@ -488,6 +484,12 @@ export default function AISentence({
           {isSpeaking ? '멈추기' : '말하기'}
         </button>
       </div>
+
+      <div className={styles.speechTools}>
+        <button type="button" disabled={!canReplay || isSpeaking} onClick={tts.replay}>다시 듣기</button>
+        <SymbolCredit />
+      </div>
+      {failed && <span role="status">소리를 재생하지 못했어요. 기기의 한국어 음성을 확인해 주세요.</span>}
 
       {/* ───────── AI 추천 문장 팝업 ───────── */}
       {isOpen && (
@@ -553,7 +555,7 @@ export default function AISentence({
 
                     <button
                       type="button"
-                      onClick={() => handleSpeakSentence(sentence)}
+                      onClick={isSpeaking ? handleStop : () => handleSpeakSentence(sentence)}
                       className={styles.speakButton}
                     >
                       <svg
@@ -573,7 +575,7 @@ export default function AISentence({
                           strokeLinecap="round"
                         />
                       </svg>
-                      말하기
+                      {isSpeaking ? '멈추기' : '말하기'}
                     </button>
                   </li>
                 ))}

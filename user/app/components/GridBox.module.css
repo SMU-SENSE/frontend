@@ -191,3 +191,12 @@
     transition: none;
   }
 }
+
+.urgent {
+  font-weight: 700;
+  font-size: clamp(12px, 1vw, 17px);
+  color: #881b2b;
+  border-radius: 8px;
+  padding: 2px 7px;
+  background: #fff4f4;
+}

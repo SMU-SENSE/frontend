@@ -9,6 +9,7 @@
  * ------------------------------------------------------------ */
 
 import { apiClient } from '@/lib/apiClient';
+import { tts, type VoiceSettings } from '@/lib/tts';
 import { storage } from '@/lib/storage';
 
 const DEVICE_BOARD_URL = '/api/v1/device/board';
@@ -37,7 +38,7 @@ export interface BoardCard {
   displayOrder: number;
 }
 
-export interface DeviceBoard {
+export interface DeviceBoard extends VoiceSettings {
   aacUserId: number;
   version: number;
   gridSize: string | null; // 'GRID_3X3' 등
@@ -60,25 +61,37 @@ const authHeader = () => ({ Authorization: `Bearer ${storage.getDeviceToken() ??
 /* 같은 화면에서 메뉴(layout)와 카드(GridBox)가 동시에 보드를 부르므로
  * 잠깐 동안은 한 번 받은 결과를 같이 씀 */
 const CACHE_MS = 5_000;
-let cached: { at: number; promise: Promise<DeviceBoard> } | null = null;
+let cached: { token: string | null; at: number; promise: Promise<DeviceBoard> } | null = null;
 
 export const boardService = {
   getBoard: (options?: { force?: boolean }): Promise<DeviceBoard> => {
     const now = Date.now();
+    const token = storage.getDeviceToken();
+    if (cached && cached.token !== token) {
+      cached = null;
+      tts.reset();
+    }
     if (!options?.force && cached && now - cached.at < CACHE_MS) {
       return cached.promise;
     }
 
     const promise = apiClient
       .get<ApiResponse<DeviceBoard>>(DEVICE_BOARD_URL, { headers: authHeader() })
-      .then((res) => res.data.data);
+      .then((res) => {
+        if (token !== storage.getDeviceToken() || cached?.promise !== promise) {
+          throw new Error('기기 연결 또는 보드 요청이 변경되었습니다.');
+        }
+        const board = res.data.data;
+        tts.configure(board);
+        return board;
+      });
 
     // 실패한 결과는 캐시에 남기지 않음
     promise.catch(() => {
       if (cached?.promise === promise) cached = null;
     });
 
-    cached = { at: now, promise };
+    cached = { token, at: now, promise };
     return promise;
   },
 
@@ -139,9 +152,9 @@ export const toSymbolItems = (board: DeviceBoard) => {
       const category = categoryById.get(card.categoryId);
       return {
         id: card.id,
-        name: card.displayText ?? card.text,
+        name: card.displayText?.trim() || card.text,
         imageUrl: card.imageUrl,
-        ttsText: card.ttsText,
+        ttsText: card.ttsText?.trim() || card.text,
         category: category ? boardCategoryKey(category) : '', // 프론트 메뉴 key
         categoryName: category?.name ?? '',
         color: category?.color ?? undefined, // 보호자가 정한 카테고리 색

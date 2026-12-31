@@ -1,52 +1,84 @@
-export interface TtsOptions {
-  rate?: number;   // 발화 속도 (0.7 ~ 1.3)
-  pitch?: number;  // 음 높낮이
-  voiceType?: 'BOY' | 'GIRL' | string;
+import { speakKorean, stopKorean, type BackendVoiceType } from './koreanSpeech';
+
+export interface VoiceSettings {
+  voiceType?: string;
+  speechRate?: number;
+  speechVolume?: number;
 }
 
-let lastSpokenText = '';
-let lastOptions: TtsOptions | undefined;
+export interface TtsOptions {
+  rate?: number;
+  voiceType?: string;
+  volume?: number;
+}
+
+const defaults = { voiceType: 'CHILD_MALE' as BackendVoiceType, speechRate: 1, speechVolume: 1 };
+let profile = defaults;
+let previous = '';
+let previousOptions: TtsOptions | undefined;
+const initial = { speaking: false, canReplay: false, failed: false };
+let state = initial;
+const listeners = new Set<() => void>();
+
+function publish(speaking: boolean, failed = false) {
+  state = { speaking, canReplay: Boolean(previous), failed };
+  listeners.forEach(listener => listener());
+}
+
+function asVoice(value?: string): BackendVoiceType {
+  switch (value) {
+    case 'GIRL': case 'CHILD_FEMALE': return 'CHILD_FEMALE';
+    case 'ADULT_MALE': case 'ADULT_FEMALE': return value;
+    default: return 'CHILD_MALE';
+  }
+}
 
 export const tts = {
-  // 텍스트 발화
-  speak: (text: string, options?: TtsOptions): void => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      console.warn('이 브라우저는 음성 합성을 지원하지 않습니다.');
-      return;
-    }
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  snapshot: () => state,
+  serverSnapshot: () => initial,
 
-    // 직전 음성 즉시 중단
-    window.speechSynthesis.cancel();
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'ko-KR';
-    utterance.rate = options?.rate ?? 1.0;
-    utterance.pitch = options?.pitch ?? 1.0;
-
-    // 한국어 음성 매핑
-    const voices = window.speechSynthesis.getVoices();
-    const koVoice = voices.find((v) => v.lang.includes('ko'));
-    if (koVoice) {
-      utterance.voice = koVoice;
-    }
-
-    // 다시 듣기용 캐싱
-    lastSpokenText = text;
-    lastOptions = options;
-
-    window.speechSynthesis.speak(utterance);
+  configure(settings: VoiceSettings) {
+    profile = {
+      voiceType: asVoice(settings.voiceType),
+      speechRate: settings.speechRate ?? defaults.speechRate,
+      speechVolume: settings.speechVolume ?? defaults.speechVolume,
+    };
   },
 
-  // 발화 중지
-  stop: (): void => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+  speak(text: string, options?: TtsOptions): boolean {
+    if (!text.trim()) return false;
+    previous = text.trim();
+    previousOptions = options;
+    publish(true);
+    const ok = speakKorean(previous,
+      options?.voiceType ? asVoice(options.voiceType) : profile.voiceType,
+      options?.rate ?? profile.speechRate, options?.volume ?? profile.speechVolume,
+      success => publish(false, !success));
+    if (!ok) {
+      stopKorean();
+      publish(false, true);
+    }
+    return ok;
   },
 
-  // 직전 문장 다시 듣기
-  replay: (): void => {
-    if (lastSpokenText) {
-      tts.speak(lastSpokenText, lastOptions);
-    }
+  stop() {
+    stopKorean();
+    publish(false);
+  },
+
+  replay() {
+    if (previous) tts.speak(previous, previousOptions);
+  },
+
+  // Keep the replay buffer in memory only, and never carry it across pairings.
+  reset() {
+    previous = '';
+    previousOptions = undefined;
+    profile = defaults;
+    tts.stop();
   },
 };
