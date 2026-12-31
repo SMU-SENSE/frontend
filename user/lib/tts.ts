@@ -39,6 +39,7 @@ export const tts = {
     return () => { listeners.delete(listener); };
   },
   snapshot: () => state,
+  lastText: () => previous,
   serverSnapshot: () => initial,
 
   configure(settings: VoiceSettings) {
@@ -49,7 +50,9 @@ export const tts = {
     };
   },
 
-  speak(text: string, options?: TtsOptions): boolean {
+  // A queued utterance can still be interrupted, cancelled, or fail to start.
+  // Do not retain the completion callback in the replay buffer.
+  speak(text: string, options?: TtsOptions, onSpoken?: () => void): boolean {
     if (!text.trim()) return false;
     previous = text.trim();
     previousOptions = options;
@@ -57,7 +60,10 @@ export const tts = {
     const ok = speakKorean(previous,
       options?.voiceType ? asVoice(options.voiceType) : profile.voiceType,
       options?.rate ?? profile.speechRate, options?.volume ?? profile.speechVolume,
-      success => publish(false, !success));
+      success => {
+        publish(false, !success);
+        if (success) onSpoken?.();
+      });
     if (!ok) {
       stopKorean();
       publish(false, true);
@@ -74,11 +80,14 @@ export const tts = {
     if (previous) tts.speak(previous, previousOptions);
   },
 
-  // Keep the replay buffer in memory only, and never carry it across pairings.
-  reset() {
+  forget() {
     previous = '';
     previousOptions = undefined;
-    profile = defaults;
     tts.stop();
+  },
+
+  reset() {
+    profile = defaults;
+    tts.forget();
   },
 };

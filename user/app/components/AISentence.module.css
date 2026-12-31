@@ -442,3 +442,24 @@
 
 .speechTools button:disabled { opacity: .55; }
 .speechTools a { font-size: 12px; text-decoration: underline; }
+
+
+.silentMessage {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 2px solid #164c67;
+  border-radius: 12px;
+  background: #fff;
+  color: #274356;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  max-height: 35vh;
+  overflow-y: auto;
+}
+
+.silentMessage strong {
+  font-size: clamp(22px, 3vw, 36px);
+  line-height: 1.28;
+  color: #082e40;
+}

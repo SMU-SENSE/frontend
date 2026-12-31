@@ -12,7 +12,7 @@ import {
 import { CardPicture, SymbolCredit } from './AacSymbol';
 import { MAX_COMPOSED_WORDS } from '@/lib/witalk';
 import { tts } from '@/lib/tts';
-import { storage } from '@/lib/storage';
+import { currentPairing, storage, watchPairing } from '@/lib/storage';
 import { apiClient } from '@/lib/apiClient';
 import { API_ENDPOINTS } from '@/constants/apiEndpoint';
 import { isMock } from '@/lib/mockSwitch'; // API 별 목/실제 스위치
@@ -66,6 +66,18 @@ const toSymbol = (item: SelectWordItem): SelectedSymbol =>
 /** layout.tsx 에서 전체를 이걸로 감싸주면 됨 */
 export function WordsProvider({ children }: { children: React.ReactNode }) {
   const [words, setWords] = useState<SelectedSymbol[]>([]);
+  const [pairingVersion, setPairingVersion] = useState(0);
+
+  useEffect(() => watchPairing(() => {
+    tts.reset();
+    setWords([]);
+    // Recreate the board, menus and suggestion popup together on shared tablets.
+    if (!storage.getDeviceToken() && !storage.getAacUserId()) {
+      window.location.replace('/code');
+      return;
+    }
+    setPairingVersion(value => value + 1);
+  }), []);
 
   const addWord = useCallback((item: SelectWordItem) => {
     const symbol = toSymbol(item);
@@ -111,7 +123,7 @@ export function WordsProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <WordsContext.Provider value={value}>{children}</WordsContext.Provider>
+    <WordsContext.Provider key={pairingVersion} value={value}>{children}</WordsContext.Provider>
   );
 }
 
@@ -262,12 +274,6 @@ export default function AISentence({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen]);
 
-  const getAacUserId = (): number => {
-    const storedId = storage.getAacUserId();
-    const parsed = storedId ? Number(storedId) : NaN;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-  };
-
   const hasWords = labels.length > 0;
 
   /* 추천 문장 만들기 -------------------------------------- */
@@ -288,7 +294,7 @@ export default function AISentence({
       // services/ttsService.ts 의 sentenceAndLogService.generateSentences 와 같은 API.
       // 주의: 글자가 아니라 symbolIds(숫자 배열)를 보내야 함.
       // const res = await apiClient.post(
-      //   API_ENDPOINTS.AAC_USERS.GENERATE_SENTENCE(getAacUserId()),
+      //   API_ENDPOINTS.AAC_USERS.GENERATE_SENTENCE(storage.getAacUserId()),
       //   { symbolIds, tone: 'POLITE' }
       // );
       // const source = (res as any)?.data ?? res;
@@ -338,15 +344,25 @@ export default function AISentence({
         return;
       }
 
-      const url = API_ENDPOINTS.AAC_USERS.USAGE_LOGS(getAacUserId());
+      const userId = storage.getAacUserId();
+      if (!userId || !Number.isSafeInteger(userId) || userId < 1) return;
+      const url = API_ENDPOINTS.AAC_USERS.USAGE_LOGS(userId);
       await Promise.all(
         symbolIds.map((symbolId) =>
           apiClient.post(url, { symbolId, action: 'SPEAK' })
         )
       );
-    } catch (error) {
-      console.warn('발화 로그 전송 실패 (음성은 정상 출력):', error);
+    } catch {
+      // The request error can contain an Authorization header and private utterance text.
+      console.warn('발화 기록을 전송하지 못했어요.');
     }
+  };
+
+  const speakAndLog = (text: string): void => {
+    const stillPaired = currentPairing();
+    tts.speak(text, undefined, () => {
+      if (stillPaired()) void sendUsageLog(text);
+    });
   };
 
   const handleStop = (): void => {
@@ -357,7 +373,7 @@ export default function AISentence({
   const handleSpeakSentence = (text: string): void => {
     if (!text) return;
 
-    if (tts.speak(text)) void sendUsageLog(text);
+    speakAndLog(text);
   };
 
   /** 아래쪽 '말하기' 버튼 — 고른 단어를 그대로 읽음 */
@@ -368,11 +384,11 @@ export default function AISentence({
       return;
     }
 
-    if (text && tts.speak(text)) void sendUsageLog(text);
+    if (text) speakAndLog(text);
   };
 
   const handleReset = (): void => {
-    handleStop();
+    tts.forget();
     handleClear();
     setSuggestions([]);
   };
@@ -424,7 +440,7 @@ export default function AISentence({
         <button
           type="button"
           onClick={handleReset}
-          disabled={!hasWords}
+          disabled={!hasWords && !canReplay && !isSpeaking}
           className={`${styles.action} ${styles.actionReset}`}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
@@ -489,7 +505,12 @@ export default function AISentence({
         <button type="button" disabled={!canReplay || isSpeaking} onClick={tts.replay}>다시 듣기</button>
         <SymbolCredit />
       </div>
-      {failed && <span role="status">소리를 재생하지 못했어요. 기기의 한국어 음성을 확인해 주세요.</span>}
+      {failed && (
+        <div role="status" className={styles.silentMessage}>
+          <strong>{tts.lastText()}</strong>
+          소리가 나지 않아 글자로 보여 드려요.
+        </div>
+      )}
 
       {/* ───────── AI 추천 문장 팝업 ───────── */}
       {isOpen && (

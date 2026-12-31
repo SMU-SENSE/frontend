@@ -36,7 +36,7 @@ const shouldUseDeviceBoard = (): boolean => !isMock('symbols') && hasDeviceToken
 import { isMock } from '@/lib/mockSwitch'; // API 별 목/실제 스위치
 import { toApiError, type ApiErrorInfo } from '@/lib/apiError';
 import { apiClient } from '@/lib/apiClient';
-import { storage } from '@/lib/storage';
+import { currentPairing, storage } from '@/lib/storage';
 import { API_ENDPOINTS } from '@/constants/apiEndpoint';
 import { useWords, type SelectedSymbol } from './AISentence'; // 고른 단어 공용 보관함
 import styles from './GridBox.module.css';
@@ -59,12 +59,6 @@ const toGridSize = (value: unknown): GridSize | null => {
   return GRID_SIZES.includes(num as GridSize) ? (num as GridSize) : null;
 };
 
-/** 지금 태블릿이 어느 사용자 것인지 */
-const getAacUserId = (): number => {
-  const storedId = storage.getAacUserId();
-  const parsed = storedId ? Number(storedId) : NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-};
 
 /* ───────────── 카테고리 목록 (한 곳에서 관리) ─────────────
  * key   : 데이터의 category 값 (mockdata / 백엔드와 같아야 함)
@@ -552,12 +546,16 @@ export default function GridBox({
       } else {
         // ONBOARDING.GRID 는 PATCH(저장) 전용이라 GET 하면 안 됨.
         // 읽기는 onboarding-summary 에서 함. gridSize 는 'GRID_3X3' 처럼 옴.
+        const userId = storage.getAacUserId();
+        if (!userId || !Number.isSafeInteger(userId) || userId < 1) return;
+        const stillPaired = currentPairing();
         const res = await apiClient.get(
-          API_ENDPOINTS.ONBOARDING.SUMMARY(getAacUserId())
+          API_ENDPOINTS.ONBOARDING.SUMMARY(userId)
         );
         // axios { data } → 서버 { success, data } → 내용
         source = (res as any)?.data?.data ?? (res as any)?.data ?? {};
-        if (!hasDeviceToken()) tts.configure(source);
+        if (!stillPaired()) return;
+        tts.configure(source);
       }
 
       const next =
@@ -722,9 +720,11 @@ export default function GridBox({
                 onClick={() => {
                   // 긴급어는 세 칸이 모두 차도 기존 문장을 바꾸지 않고 바로 읽습니다.
                   if (emergency) {
-                    if (tts.speak(spoken) && shouldUseDeviceBoard() && item.id) {
+                    const stillPaired = currentPairing();
+                    tts.speak(spoken, undefined, () => {
+                      if (!stillPaired() || !shouldUseDeviceBoard() || !item.id || isMock('usageLog')) return;
                       void boardService.logCardUsage(item.id, spoken).catch(() => {});
-                    }
+                    });
                     return;
                   }
                   handleSelect({
